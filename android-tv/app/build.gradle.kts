@@ -11,13 +11,39 @@ android {
         applicationId = "io.kinostream.tv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
+    }
+
+    val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val ksPass = System.getenv("ANDROID_KEYSTORE_PASS")
+    val ksAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val ksKeyPass = System.getenv("ANDROID_KEY_PASS")
+    val hasSigning = !ksPath.isNullOrBlank() && !ksPass.isNullOrBlank() && !ksAlias.isNullOrBlank() && !ksKeyPass.isNullOrBlank()
+
+    signingConfigs {
+        if (hasSigning) {
+            create("ciRelease") {
+                storeFile = file(ksPath!!)
+                storePassword = ksPass
+                keyAlias = ksAlias
+                keyPassword = ksKeyPass
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasSigning) {
+                signingConfig = signingConfigs.getByName("ciRelease")
+            }
+        }
+        debug {
+            if (hasSigning) {
+                signingConfig = signingConfigs.getByName("ciRelease")
+            }
         }
     }
 

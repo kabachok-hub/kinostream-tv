@@ -590,5 +590,118 @@
     }
   });
 
+  function compareVersions(a, b) {
+    const pa = String(a || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    const pb = String(b || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+
+  function isTrustedApkUrl(url) {
+    try {
+      const u = new URL(url);
+      if (u.protocol !== 'https:') return false;
+      const h = u.hostname.toLowerCase();
+      return h === 'github.com' || h.endsWith('.github.com') || h.endsWith('.githubusercontent.com') || h === location.hostname.toLowerCase();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  let pendingUpdate = null;
+  let updateBusy = false;
+
+  function setUpdateButton(text, pct = 0, busy = false) {
+    const btn = $('tvUpdateBtn');
+    if (!btn) return;
+    updateBusy = busy;
+    btn.classList.toggle('is-busy', busy);
+    $('tvUpdateText').textContent = text;
+    $('tvUpdateFill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+  }
+
+  window.onKinoUpdateState = function (state, percent, detail) {
+    if (!pendingUpdate) return;
+    if (state === 'downloading') {
+      setUpdateButton(`⬇ Скачивание ${Math.max(0, Math.min(100, Number(percent) || 0))}%`, percent, true);
+    } else if (state === 'installing') {
+      setUpdateButton(`⚙ Установка v${pendingUpdate.version}…`, 100, false);
+    } else if (state === 'need_permission') {
+      setUpdateButton(`⚙ Разрешите установку и повторите`, 100, false);
+    } else if (state === 'error') {
+      setUpdateButton(`⚠ Повторить обновление v${pendingUpdate.version}`, 0, false);
+    }
+  };
+
+  async function fetchLatestRelease() {
+    if (!API_BASE) {
+      try {
+        const local = await (await tvFetch('/api/tv/update')).json();
+        if (local?.latest_version && local?.apk_url) return local;
+      } catch (_) {}
+    }
+    const gh = await (await fetch('https://api.github.com/repos/kabachok-hub/kinostream-tv/releases/latest', { headers: { Accept: 'application/vnd.github+json' } })).json();
+    const tag = String(gh?.tag_name || '').replace(/^v/i, '').trim();
+    const asset = (gh?.assets || []).find(a => String(a?.name || '').toLowerCase().endsWith('.apk') && isTrustedApkUrl(a?.browser_download_url));
+    return { latest_version: tag || null, apk_url: asset?.browser_download_url || null };
+  }
+
+  async function checkAppUpdate() {
+    const currentVer = String(window.KinoAndroid?.getVersionName?.() || window.KINO_TV_VERSION || '1.0.1').replace(/^v/i, '');
+    if ($('tvVersionBadge')) $('tvVersionBadge').textContent = `v${currentVer}`;
+    try {
+      const info = await fetchLatestRelease();
+      if (!info?.latest_version || !info?.apk_url || !isTrustedApkUrl(info.apk_url)) return;
+      if (compareVersions(info.latest_version, currentVer) > 0) {
+        pendingUpdate = { version: info.latest_version, url: info.apk_url };
+        setUpdateButton(`⬇ Обновить до v${info.latest_version}`, 0, false);
+        $('tvUpdateBtn').hidden = false;
+      }
+    } catch (_) {}
+  }
+
+  function startInAppUpdate() {
+    if (!pendingUpdate || updateBusy) return;
+    if (typeof window.KinoAndroid?.downloadAndInstall === 'function') {
+      setUpdateButton(`⬇ Подготовка v${pendingUpdate.version}…`, 3, true);
+      try {
+        window.KinoAndroid.downloadAndInstall(pendingUpdate.url, pendingUpdate.version);
+      } catch (_) {
+        window.onKinoUpdateState('error', 0);
+      }
+      return;
+    }
+    // Browser fallback: download APK directly without opening GitHub web page
+    setUpdateButton(`⬇ Скачивание v${pendingUpdate.version}…`, 40, true);
+    fetch(pendingUpdate.url).then(r => {
+      if (!r.ok) throw new Error('download_failed');
+      return r.blob();
+    }).then(blob => {
+      const a = document.createElement('a');
+      const objUrl = URL.createObjectURL(blob);
+      a.href = objUrl;
+      a.download = `kinostream-tv-v${pendingUpdate.version}.apk`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+      setUpdateButton(`✓ Скачано v${pendingUpdate.version}`, 100, false);
+    }).catch(() => {
+      const a = document.createElement('a');
+      a.href = pendingUpdate.url;
+      a.download = `kinostream-tv-v${pendingUpdate.version}.apk`;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setUpdateButton(`⬇ Обновить до v${pendingUpdate.version}`, 0, false);
+    });
+  }
+
+  if ($('tvUpdateBtn')) $('tvUpdateBtn').onclick = startInAppUpdate;
+
   loadHome();
+  checkAppUpdate();
 })();

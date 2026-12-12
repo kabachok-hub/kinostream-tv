@@ -1,13 +1,19 @@
 package io.kinostream.tv
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageInfo
 import android.graphics.Color
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -15,9 +21,15 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -25,12 +37,166 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private val updateInProgress = AtomicBoolean(false)
+    private var pendingApkFile: File? = null
 
     companion object {
         private const val TV_URL = "https://kino-135-106-197-135.sslip.io/tv"
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private fun isTrustedDownloadUrl(raw: String): Boolean {
+        return try {
+            val u = URL(raw)
+            if (!u.protocol.equals("https", ignoreCase = true)) return false
+            val h = u.host.lowercase()
+            h == "github.com" ||
+                h.endsWith(".github.com") ||
+                h.endsWith(".githubusercontent.com") ||
+                h == "kino-135-106-197-135.sslip.io"
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun notifyUpdateState(state: String, percent: Int, detail: String = "") {
+        val safeState = state.replace("'", "")
+        val safeDetail = detail.replace("'", "").replace("\n", " ")
+        runOnUiThread {
+            if (::webView.isInitialized) {
+                webView.evaluateJavascript(
+                    "window.onKinoUpdateState && window.onKinoUpdateState('$safeState', $percent, '$safeDetail');",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun launchInstaller(apkFile: File) {
+        if (!apkFile.exists()) {
+            notifyUpdateState("error", 0, "APK not found")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            pendingApkFile = apkFile
+            notifyUpdateState("need_permission", 100, "")
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(permIntent)
+            return
+        }
+        pendingApkFile = null
+        notifyUpdateState("installing", 100, "")
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        startActivity(installIntent)
+    }
+
+    inner class KinoAndroidBridge {
+        @JavascriptInterface
+        fun getVersionName(): String {
+            return try {
+                val info: PackageInfo = packageManager.getPackageInfo(packageName, 0)
+                info.versionName ?: "1.0.1"
+            } catch (_: Exception) {
+                "1.0.1"
+            }
+        }
+
+        @JavascriptInterface
+        fun getVersionCode(): Int {
+            return try {
+                val info: PackageInfo = packageManager.getPackageInfo(packageName, 0)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode.toInt() else @Suppress("DEPRECATION") info.versionCode
+            } catch (_: Exception) {
+                2
+            }
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstall(rawUrl: String, @Suppress("UNUSED_PARAMETER") version: String) {
+            if (!isTrustedDownloadUrl(rawUrl)) {
+                notifyUpdateState("error", 0, "untrusted_url")
+                return
+            }
+            if (!updateInProgress.compareAndSet(false, true)) return
+
+            Thread {
+                try {
+                    notifyUpdateState("downloading", 0, "")
+                    var currentUrl = rawUrl
+                    var conn: HttpURLConnection? = null
+                    for (hop in 0..5) {
+                        val urlObj = URL(currentUrl)
+                        val c = (urlObj.openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 12000
+                            readTimeout = 25000
+                            setRequestProperty("User-Agent", "KinoStreamTV-Updater")
+                        }
+                        val code = c.responseCode
+                        if (code in 301..308) {
+                            val loc = c.getHeaderField("Location")
+                            c.disconnect()
+                            if (loc.isNullOrBlank() || !isTrustedDownloadUrl(loc)) {
+                                throw IllegalStateException("unsafe_redirect")
+                            }
+                            currentUrl = loc
+                            continue
+                        }
+                        conn = c
+                        break
+                    }
+                    val activeConn = conn ?: throw IllegalStateException("too_many_redirects")
+                    if (activeConn.responseCode !in 200..299) {
+                        activeConn.disconnect()
+                        throw IllegalStateException("http_${activeConn.responseCode}")
+                    }
+
+                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                    val targetFile = File(updatesDir, "kinostream-tv-update.apk")
+                    val tempFile = File(updatesDir, "kinostream-tv-update.part")
+                    val total = activeConn.contentLengthLong
+                    var downloaded = 0L
+                    var lastPct = -1
+
+                    activeConn.inputStream.use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buf = ByteArray(16384)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                val pct = if (total > 0) ((downloaded * 100L) / total).toInt().coerceIn(1, 99) else 50
+                                if (pct != lastPct && (pct % 4 == 0 || pct >= 99)) {
+                                    lastPct = pct
+                                    notifyUpdateState("downloading", pct, "")
+                                }
+                            }
+                        }
+                    }
+                    activeConn.disconnect()
+                    if (targetFile.exists()) targetFile.delete()
+                    tempFile.renameTo(targetFile)
+
+                    runOnUiThread {
+                        launchInstaller(targetFile)
+                    }
+                } catch (e: Exception) {
+                    notifyUpdateState("error", 0, e.message ?: "download_failed")
+                } finally {
+                    updateInProgress.set(false)
+                }
+            }.start()
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -57,6 +223,7 @@ class MainActivity : AppCompatActivity() {
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 userAgentString = "$userAgentString KinoStreamTV AndroidTV"
             }
+            addJavascriptInterface(KinoAndroidBridge(), "KinoAndroid")
         }
 
         CookieManager.getInstance().apply {
@@ -110,6 +277,14 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootLayout)
         webView.loadUrl(TV_URL)
         webView.requestFocus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val pending = pendingApkFile
+        if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
+            launchInstaller(pending)
+        }
     }
 
     private fun hideSystemBars() {

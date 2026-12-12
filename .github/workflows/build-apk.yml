@@ -3,6 +3,7 @@ name: Build Android TV APK
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -28,15 +29,34 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Debug APK
-        working-directory: android-tv
-        run: gradle assembleDebug --no-daemon
+      - name: Decode signing keystore
+        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
+        run: echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > android-tv/release.p12
 
-      - name: Rename APK
-        run: cp android-tv/app/build/outputs/apk/debug/app-debug.apk kinostream-tv-debug.apk
+      - name: Build Signed Release APK
+        working-directory: android-tv
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && format('{0}/android-tv/release.p12', github.workspace) || '' }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare APK
+        run: cp android-tv/app/build/outputs/apk/release/app-release.apk kinostream-tv.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: kinostream-tv-apk
-          path: kinostream-tv-debug.apk
+          path: kinostream-tv.apk
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release view "$TAG" >/dev/null 2>&1 \
+            && gh release upload "$TAG" kinostream-tv.apk --clobber \
+            || gh release create "$TAG" kinostream-tv.apk --title "KinoStream TV $TAG" --notes "Автоматическая сборка KinoStream TV $TAG (подписанный APK с обновлением внутри приложения)."
