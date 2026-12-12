@@ -11,8 +11,8 @@ android {
         applicationId = "io.kinostream.tv"
         minSdk = 21
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
     }
 
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
