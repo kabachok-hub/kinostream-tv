@@ -296,13 +296,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            webView.evaluateJavascript("(function(){var b=document.getElementById('tvPlayPause'),p=document.getElementById('tvPlayerOverlay');if(p&&!p.hidden&&b){b.click();return 'ok';}})();", null)
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD) {
+            webView.evaluateJavascript("(function(){var b=document.getElementById('tvSeekFwd'),p=document.getElementById('tvPlayerOverlay');if(p&&!p.hidden&&b){b.click();return 'ok';}})();", null)
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND) {
+            webView.evaluateJavascript("(function(){var b=document.getElementById('tvSeekBack'),p=document.getElementById('tvPlayerOverlay');if(p&&!p.hidden&&b){b.click();return 'ok';}})();", null)
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK) {
             if (customView != null) {
                 webView.webChromeClient?.onHideCustomView()
                 return true
             }
             webView.evaluateJavascript(
-                "(function(){var p=document.getElementById('tvPlayerOverlay'),m=document.getElementById('tvQrModal');if((p&&!p.hidden)||(m&&!m.hidden)){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return 'handled';}return 'pass';})();"
+                "(function(){var pk=document.getElementById('tvPickerModal'),p=document.getElementById('tvPlayerOverlay'),m=document.getElementById('tvQrModal');if((pk&&!pk.hidden)||(p&&!p.hidden)||(m&&!m.hidden)){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return 'handled';}return 'pass';})();"
             ) { result ->
                 if (result != "\"handled\"") {
                     if (webView.canGoBack()) webView.goBack() else finish()
