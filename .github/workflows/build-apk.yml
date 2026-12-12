@@ -29,14 +29,18 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Decode signing keystore
-        if: ${{ secrets.ANDROID_KEYSTORE_B64 != '' }}
-        run: echo "${{ secrets.ANDROID_KEYSTORE_B64 }}" | base64 -d > android-tv/release.p12
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$GITHUB_WORKSPACE/android-tv/release.p12"
+            echo "ANDROID_KEYSTORE_PATH=$GITHUB_WORKSPACE/android-tv/release.p12" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Signed Release APK
         working-directory: android-tv
         env:
-          ANDROID_KEYSTORE_PATH: ${{ secrets.ANDROID_KEYSTORE_B64 != '' && format('{0}/android-tv/release.p12', github.workspace) || '' }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
