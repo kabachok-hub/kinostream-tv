@@ -1,0 +1,9 @@
+{
+  "name": "KinoStream TV",
+  "short_name": "KinoStream",
+  "start_url": "/tv",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#101310",
+  "theme_color": "#101310"
+}
