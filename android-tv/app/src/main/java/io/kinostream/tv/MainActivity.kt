@@ -41,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private val updateInProgress = AtomicBoolean(false)
     private var pendingApkFile: File? = null
+    @Volatile private var inputFocused = false
 
     companion object {
         private const val TV_URL = "https://kino-135-106-197-135.sslip.io/tv"
@@ -117,6 +118,11 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 2
             }
+        }
+
+        @JavascriptInterface
+        fun setInputFocused(focused: Boolean) {
+            inputFocused = focused
         }
 
         @JavascriptInterface
@@ -353,8 +359,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && ::webView.isInitialized && customView == null && !webView.hasFocus()) {
-            webView.requestFocus()
+        if (::webView.isInitialized && customView == null) {
+            if (event.action == KeyEvent.ACTION_DOWN && !webView.hasFocus()) {
+                webView.requestFocus()
+            }
+            val mapped = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> "ArrowUp"
+                KeyEvent.KEYCODE_DPAD_DOWN -> "ArrowDown"
+                KeyEvent.KEYCODE_DPAD_LEFT -> "ArrowLeft"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> "ArrowRight"
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "Enter"
+                else -> null
+            }
+            if (mapped != null && (!inputFocused || mapped == "ArrowUp" || mapped == "ArrowDown")) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount >= 0) {
+                    webView.evaluateJavascript("window.__kinoDpad && window.__kinoDpad('$mapped');", null)
+                }
+                return true
+            }
         }
         return super.dispatchKeyEvent(event)
     }
