@@ -235,13 +235,25 @@ class MainActivity : AppCompatActivity() {
         }
 
         val adKeywords = listOf(
-            "doubleclick.net", "googlesyndication.com", "googleadservices.com",
+            "doubleclick.net", "googlesyndication.com", "googleadservices.com", "imasdk.googleapis.com", "ima3.js",
             "an.yandex.ru", "adfox.ru", "mc.yandex.ru", "adriver.ru",
-            "popunder", "clickunder", "vast", "preroll", "adserver",
-            "1xbet", "fonbet", "melbet", "winline", "mostbet", "pinup", "vulkan", "casino"
+            "vuegenesisvue", "load-xml", "roll=pre", "roll=post", "type=nonlinear", "getsdk.online", "stiven-king.com",
+            "tsyndicate", "recreativ", "adspyglass", "exoclick", "trafficfactory", "adtag",
+            "popunder", "clickunder", "vast", "vpaid", "preroll", "midroll", "adserver",
+            "1xbet", "fonbet", "melbet", "winline", "mostbet", "parimatch", "betboom", "ligastavok", "olimpbet", "baltbet",
+            "pinup", "vulkan", "casino", "vavada", "azino", "catcasino"
         )
+        val vastKeywords = listOf("load-xml", "vast", "vpaid", "roll=pre", "roll=post", "type=nonlinear", "adtag")
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                view?.evaluateJavascript(
+                    "(function(){if(!Element.prototype.replaceChildren){Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);for(var i=0;i<arguments.length;i++){var n=arguments[i];this.appendChild(typeof n==='string'?document.createTextNode(n):n);}};}})();",
+                    null
+                )
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val host = request.url.host ?: return false
                 return host != "kino-135-106-197-135.sslip.io"
@@ -251,6 +263,13 @@ class MainActivity : AppCompatActivity() {
                 val u = request.url.toString().lowercase()
                 val host = request.url.host?.lowercase() ?: ""
                 if (host != "kino-135-106-197-135.sslip.io" && adKeywords.any { u.contains(it) }) {
+                    if (vastKeywords.any { u.contains(it) }) {
+                        val emptyVast = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><VAST version=\"3.0\"></VAST>"
+                        return WebResourceResponse("application/xml", "utf-8", ByteArrayInputStream(emptyVast.toByteArray()))
+                    }
+                    if (u.endsWith(".js") || u.contains(".js?")) {
+                        return WebResourceResponse("application/javascript", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                    }
                     return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                 }
                 return super.shouldInterceptRequest(view, request)

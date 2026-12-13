@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru">
 <head>
   <meta charset="UTF-8">
@@ -8,31 +8,34 @@
   <link rel="stylesheet" href="tv.css">
 </head>
 <body class="tv-app">
-  <aside class="tv-rail" id="tvRail" aria-label="РќР°РІРёРіР°С†РёСЏ РўР’">
+  <aside class="tv-rail" id="tvRail" aria-label="Навигация ТВ">
     <div class="tv-brand">
-      <span class="tv-brand-mark">в–¶</span>
+      <span class="tv-brand-mark">▶</span>
       <span class="tv-brand-text">Kino<span>Stream</span><small>TV EDITION</small></span>
     </div>
     <nav class="tv-nav">
       <button type="button" class="tv-nav-btn active" data-tab="home" data-focus="1">
-        <span aria-hidden="true">рџЏ </span><span class="tv-nav-label">Р“Р»Р°РІРЅР°СЏ</span>
+        <span aria-hidden="true">🏠</span><span class="tv-nav-label">Главная</span>
+      </button>
+      <button type="button" class="tv-nav-btn" data-tab="feed" data-focus="1">
+        <span aria-hidden="true">🎬</span><span class="tv-nav-label">Лента</span>
       </button>
       <button type="button" class="tv-nav-btn" data-tab="search" data-focus="1">
-        <span aria-hidden="true">вЊ•</span><span class="tv-nav-label">РџРѕРёСЃРє</span>
+        <span aria-hidden="true">⌕</span><span class="tv-nav-label">Поиск</span>
       </button>
       <button type="button" class="tv-nav-btn" data-tab="favorites" data-focus="1">
-        <span aria-hidden="true">в™Ў</span><span class="tv-nav-label">РР·Р±СЂР°РЅРЅРѕРµ</span>
+        <span aria-hidden="true">♡</span><span class="tv-nav-label">Избранное</span>
       </button>
       <button type="button" class="tv-nav-btn" data-tab="history" data-focus="1">
-        <span aria-hidden="true">в—·</span><span class="tv-nav-label">РСЃС‚РѕСЂРёСЏ</span>
+        <span aria-hidden="true">◷</span><span class="tv-nav-label">История</span>
       </button>
       <button type="button" class="tv-nav-btn" id="tvAuthBtn" data-tab="auth" data-focus="1">
-        <span aria-hidden="true">рџ“±</span><span class="tv-nav-label" id="tvAuthLabel">Р’С…РѕРґ РїРѕ QR</span>
+        <span aria-hidden="true">📱</span><span class="tv-nav-label" id="tvAuthLabel">Вход по QR</span>
       </button>
     </nav>
     <div class="tv-rail-footer">
       <a href="/?tv=0" class="tv-nav-btn tv-site-link" data-focus="1">
-        <span aria-hidden="true">в†—</span><span class="tv-nav-label">РћР±С‹С‡РЅС‹Р№ СЃР°Р№С‚</span>
+        <span aria-hidden="true">↗</span><span class="tv-nav-label">Обычный сайт</span>
       </a>
       <div class="tv-version-tag" id="tvVersionBadge">v1.0.1</div>
     </div>
@@ -41,15 +44,15 @@
   <main class="tv-main" id="tvMain">
     <header class="tv-topbar">
       <div class="tv-topbar-title">
-        <span class="tv-eyebrow" id="tvEyebrow">Р‘РћР›Р¬РЁРћР™ Р­РљР РђРќ</span>
-        <h1 id="tvHeading">Р§С‚Рѕ РїРѕСЃРјРѕС‚СЂРёРј?</h1>
+        <span class="tv-eyebrow" id="tvEyebrow">БОЛЬШОЙ ЭКРАН</span>
+        <h1 id="tvHeading">Что посмотрим?</h1>
       </div>
       <div class="tv-topbar-right">
         <button type="button" class="tv-update-btn" id="tvUpdateBtn" data-focus="1" hidden>
           <span class="tv-update-fill" id="tvUpdateFill"></span>
-          <span class="tv-update-text" id="tvUpdateText">в¬‡ РћР±РЅРѕРІРёС‚СЊ</span>
+          <span class="tv-update-text" id="tvUpdateText">⬇ Обновить</span>
         </button>
-        <div class="tv-account-pill" id="tvAccountStatus">Р“РѕСЃС‚РµРІРѕР№ СЂРµР¶РёРј</div>
+        <div class="tv-account-pill" id="tvAccountStatus">Гостевой режим</div>
       </div>
     </header>
 
@@ -58,43 +61,110 @@
         <div class="tv-hero-bg" id="tvHeroBg"></div>
         <div class="tv-hero-grad"></div>
         <div class="tv-hero-body">
-          <span class="tv-chip" id="tvHeroChip">Р’ Р¤РћРљРЈРЎР•</span>
+          <span class="tv-chip" id="tvHeroChip">В ФОКУСЕ</span>
           <h2 id="tvHeroTitle"></h2>
           <p class="tv-hero-meta" id="tvHeroMeta"></p>
           <p class="tv-hero-desc" id="tvHeroDesc"></p>
           <div class="tv-hero-actions">
-            <button type="button" class="tv-btn tv-btn-primary" id="tvHeroPlay" data-focus="1">в–¶ РЎРјРѕС‚СЂРµС‚СЊ</button>
-            <button type="button" class="tv-btn tv-btn-secondary" id="tvHeroFav" data-focus="1">в™Ў Р’ РёР·Р±СЂР°РЅРЅРѕРµ</button>
+            <button type="button" class="tv-btn tv-btn-primary" id="tvHeroPlay" data-focus="1">▶ Смотреть</button>
+            <button type="button" class="tv-btn tv-btn-secondary" id="tvHeroFav" data-focus="1">♡ В избранное</button>
           </div>
         </div>
       </article>
 
       <div class="tv-row-block" id="tvResumeBlock" hidden>
-        <div class="tv-row-head"><h3>РџСЂРѕРґРѕР»Р¶РёС‚СЊ РїСЂРѕСЃРјРѕС‚СЂ</h3></div>
+        <div class="tv-row-head"><h3>Продолжить просмотр</h3></div>
         <div class="tv-row" id="tvResumeRow"></div>
       </div>
 
       <div class="tv-row-block">
-        <div class="tv-row-head"><h3>Р¤РёР»СЊРјС‹ РґР»СЏ РІРµС‡РµСЂР°</h3></div>
+        <div class="tv-row-head"><h3>Фильмы для вечера</h3></div>
         <div class="tv-grid" id="tvMoviesGrid"></div>
       </div>
 
       <div class="tv-row-block">
-        <div class="tv-row-head"><h3>РЎРµСЂРёР°Р»С‹</h3></div>
+        <div class="tv-row-head"><h3>Сериалы</h3></div>
         <div class="tv-grid" id="tvSeriesGrid"></div>
+      </div>
+
+      <div class="tv-row-block" id="tvNewBlock" hidden>
+        <div class="tv-row-head"><h3>🔥 Новинки 2025–2026</h3></div>
+        <div class="tv-row" id="tvNewRow"></div>
+      </div>
+
+      <div class="tv-row-block" id="tvComedyBlock" hidden>
+        <div class="tv-row-head"><h3>😂 Популярные комедии</h3></div>
+        <div class="tv-row" id="tvComedyRow"></div>
+      </div>
+    </section>
+
+    <section id="tvViewFeed" class="tv-section" hidden>
+      <div class="tv-feed-controls">
+        <div class="tv-feed-row">
+          <div class="tv-pill-group" id="tvFeedKindGroup">
+            <button type="button" class="tv-chip-btn is-active" data-kind="ALL" data-focus="1">Все</button>
+            <button type="button" class="tv-chip-btn" data-kind="FILM" data-focus="1">Фильмы</button>
+            <button type="button" class="tv-chip-btn" data-kind="TV_SERIES" data-focus="1">Сериалы</button>
+          </div>
+          <div class="tv-pill-group" id="tvFeedOrderGroup">
+            <button type="button" class="tv-chip-btn is-active" data-order="NUM_VOTE" data-focus="1">🔥 Популярные</button>
+            <button type="button" class="tv-chip-btn" data-order="RATING" data-focus="1">★ По рейтингу</button>
+            <button type="button" class="tv-chip-btn" data-order="YEAR" data-focus="1">🆕 Новинки</button>
+          </div>
+        </div>
+        <div class="tv-feed-row">
+          <span class="tv-feed-label">Жанр</span>
+          <div class="tv-quick-chips" id="tvFeedGenres">
+            <button type="button" class="tv-chip-btn is-active" data-genre="" data-focus="1">Все жанры</button>
+            <button type="button" class="tv-chip-btn" data-genre="13" data-focus="1">Комедия</button>
+            <button type="button" class="tv-chip-btn" data-genre="11" data-focus="1">Боевик</button>
+            <button type="button" class="tv-chip-btn" data-genre="6" data-focus="1">Фантастика</button>
+            <button type="button" class="tv-chip-btn" data-genre="1" data-focus="1">Триллер</button>
+            <button type="button" class="tv-chip-btn" data-genre="2" data-focus="1">Драма</button>
+            <button type="button" class="tv-chip-btn" data-genre="3" data-focus="1">Криминал</button>
+            <button type="button" class="tv-chip-btn" data-genre="5" data-focus="1">Детектив</button>
+            <button type="button" class="tv-chip-btn" data-genre="12" data-focus="1">Фэнтези</button>
+            <button type="button" class="tv-chip-btn" data-genre="17" data-focus="1">Ужасы</button>
+            <button type="button" class="tv-chip-btn" data-genre="4" data-focus="1">Мелодрама</button>
+            <button type="button" class="tv-chip-btn" data-genre="7" data-focus="1">Приключения</button>
+            <button type="button" class="tv-chip-btn" data-genre="18" data-focus="1">Мультфильм</button>
+            <button type="button" class="tv-chip-btn" data-genre="24" data-focus="1">Аниме</button>
+            <button type="button" class="tv-chip-btn" data-genre="19" data-focus="1">Семейный</button>
+          </div>
+        </div>
+        <div class="tv-feed-row">
+          <span class="tv-feed-label">Годы</span>
+          <div class="tv-quick-chips" id="tvFeedYears">
+            <button type="button" class="tv-chip-btn is-active" data-yf="" data-yt="" data-focus="1">Все годы</button>
+            <button type="button" class="tv-chip-btn" data-yf="2025" data-yt="2026" data-focus="1">2025–2026</button>
+            <button type="button" class="tv-chip-btn" data-yf="2020" data-yt="2024" data-focus="1">2020–2024</button>
+            <button type="button" class="tv-chip-btn" data-yf="2010" data-yt="2019" data-focus="1">2010–2019</button>
+            <button type="button" class="tv-chip-btn" data-yf="2000" data-yt="2009" data-focus="1">2000–2009</button>
+            <button type="button" class="tv-chip-btn" data-yf="1990" data-yt="1999" data-focus="1">1990-е</button>
+            <button type="button" class="tv-chip-btn" data-yf="1950" data-yt="1989" data-focus="1">До 1990</button>
+          </div>
+          <div class="tv-year-pickers">
+            <label class="tv-select-wrap">Год от<select id="tvFeedYearFrom" data-focus="1"><option value="">Любой</option></select></label>
+            <label class="tv-select-wrap">Год до<select id="tvFeedYearTo" data-focus="1"><option value="">Любой</option></select></label>
+          </div>
+        </div>
+      </div>
+      <div class="tv-grid" id="tvFeedGrid"></div>
+      <div class="tv-feed-more-wrap">
+        <button type="button" class="tv-btn tv-btn-secondary" id="tvFeedMore" data-focus="1" hidden>Показать ещё</button>
       </div>
     </section>
 
     <section id="tvViewSearch" class="tv-section" hidden>
       <div class="tv-search-bar">
-        <input type="search" id="tvSearchInput" class="tv-search-input" placeholder="РќР°Р·РІР°РЅРёРµ С„РёР»СЊРјР° РёР»Рё СЃРµСЂРёР°Р»Р°вЂ¦" autocomplete="off">
-        <button type="button" id="tvSearchGo" class="tv-btn tv-btn-primary" data-focus="1">РќР°Р№С‚Рё</button>
+        <input type="search" id="tvSearchInput" class="tv-search-input" placeholder="Название фильма или сериала…" autocomplete="off">
+        <button type="button" id="tvSearchGo" class="tv-btn tv-btn-primary" data-focus="1">Найти</button>
       </div>
       <div class="tv-quick-chips" id="tvQuickChips">
-        <button type="button" class="tv-chip-btn" data-q="РўСЏР¶С‘Р»С‹Р№ Р»СЋРєСЃ" data-focus="1">РўСЏР¶С‘Р»С‹Р№ Р»СЋРєСЃ</button>
-        <button type="button" class="tv-chip-btn" data-q="РРЅС‚РµСЂСЃС‚РµР»Р»Р°СЂ" data-focus="1">РРЅС‚РµСЂСЃС‚РµР»Р»Р°СЂ</button>
-        <button type="button" class="tv-chip-btn" data-q="Р›РёС…Р°С‡" data-focus="1">Р›РёС…Р°С‡</button>
-        <button type="button" class="tv-chip-btn" data-q="Р”Р¶РµРЅС‚Р»СЊРјРµРЅС‹" data-focus="1">Р”Р¶РµРЅС‚Р»СЊРјРµРЅС‹</button>
+        <button type="button" class="tv-chip-btn" data-q="Тяжёлый люкс" data-focus="1">Тяжёлый люкс</button>
+        <button type="button" class="tv-chip-btn" data-q="Интерстеллар" data-focus="1">Интерстеллар</button>
+        <button type="button" class="tv-chip-btn" data-q="Лихач" data-focus="1">Лихач</button>
+        <button type="button" class="tv-chip-btn" data-q="Джентльмены" data-focus="1">Джентльмены</button>
         <button type="button" class="tv-chip-btn" data-q="1+1" data-focus="1">1+1</button>
       </div>
       <div class="tv-grid" id="tvSearchGrid"></div>
@@ -114,56 +184,111 @@
     <div class="tv-modal-backdrop" id="tvQrBackdrop"></div>
     <div class="tv-modal-card">
       <div class="tv-modal-top">
-        <h2 id="tvQrTitle">Р’С…РѕРґ РЅР° РўР’ С‡РµСЂРµР· Telegram</h2>
-        <button type="button" id="tvQrClose" class="tv-btn tv-btn-secondary" data-focus="1">вњ• Р—Р°РєСЂС‹С‚СЊ</button>
+        <h2 id="tvQrTitle">Вход на ТВ через Telegram</h2>
+        <button type="button" id="tvQrClose" class="tv-btn tv-btn-secondary" data-focus="1">✕ Закрыть</button>
       </div>
       <div class="tv-qr-layout">
-        <div class="tv-qr-wrap"><img id="tvQrImg" alt="QR-РєРѕРґ РґР»СЏ РІС…РѕРґР° РЅР° РўР’"></div>
+        <div class="tv-qr-wrap"><img id="tvQrImg" alt="QR-код для входа на ТВ"></div>
         <div class="tv-qr-info">
-          <p>1. РћС‚РєСЂРѕР№С‚Рµ РєР°РјРµСЂСѓ С‚РµР»РµС„РѕРЅР° Рё РЅР°РІРµРґРёС‚Рµ РЅР° QR-РєРѕРґ.</p>
-          <p>2. Р’ Р±РѕС‚Рµ <strong>@kinostream_portal_bot</strong> СЃСЂР°РІРЅРёС‚Рµ РєРѕРґ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЏ:</p>
+          <p>1. Откройте камеру телефона и наведите на QR-код.</p>
+          <p>2. В боте <strong>@kinostream_portal_bot</strong> сравните код подтверждения:</p>
           <strong class="tv-qr-code" id="tvQrCode">------</strong>
-          <p class="tv-qr-status" id="tvQrStatus">РЎРѕР·РґР°С‘Рј РѕРґРЅРѕСЂР°Р·РѕРІСѓСЋ СЃСЃС‹Р»РєСѓвЂ¦</p>
+          <p class="tv-qr-status" id="tvQrStatus">Создаём одноразовую ссылку…</p>
           <div class="tv-qr-actions">
-            <a id="tvQrLink" class="tv-btn tv-btn-primary" target="_blank" rel="noopener noreferrer" data-focus="1" hidden>РћС‚РєСЂС‹С‚СЊ Р±РѕС‚Р° в†—</a>
-            <button type="button" id="tvQrRefresh" class="tv-btn tv-btn-secondary" data-focus="1">в†» РќРѕРІС‹Р№ QR</button>
-            <button type="button" id="tvLogoutBtn" class="tv-btn tv-btn-secondary" data-focus="1" hidden>Р’С‹Р№С‚Рё РёР· Р°РєРєР°СѓРЅС‚Р°</button>
+            <a id="tvQrLink" class="tv-btn tv-btn-primary" target="_blank" rel="noopener noreferrer" data-focus="1" hidden>Открыть бота ↗</a>
+            <button type="button" id="tvQrRefresh" class="tv-btn tv-btn-secondary" data-focus="1">↻ Новый QR</button>
+            <button type="button" id="tvLogoutBtn" class="tv-btn tv-btn-secondary" data-focus="1" hidden>Выйти из аккаунта</button>
           </div>
         </div>
       </div>
     </div>
   </section>
 
+  <!-- Movie Detail Modal -->
+  <section class="tv-modal" id="tvDetailModal" role="dialog" aria-modal="true" aria-labelledby="tvDetailTitle" hidden>
+    <div class="tv-modal-backdrop" id="tvDetailBackdrop"></div>
+    <div class="tv-modal-card tv-detail-card">
+      <div class="tv-modal-top">
+        <h2 id="tvDetailTitle">Фильм</h2>
+        <button type="button" id="tvDetailClose" class="tv-btn tv-btn-secondary" data-focus="1">✕ Закрыть</button>
+      </div>
+      <div class="tv-detail-layout">
+        <img id="tvDetailPoster" class="tv-detail-poster" alt="">
+        <div class="tv-detail-info">
+          <div class="tv-detail-meta" id="tvDetailMeta"></div>
+          <p class="tv-detail-desc" id="tvDetailDesc"></p>
+          <div class="tv-hero-actions">
+            <button type="button" id="tvDetailPlay" class="tv-btn tv-btn-primary" data-focus="1">▶ Смотреть</button>
+            <button type="button" id="tvDetailFav" class="tv-btn tv-btn-secondary" data-focus="1">♡ Избранное</button>
+            <a id="tvDetailTrailer" class="tv-btn tv-btn-secondary" target="_blank" rel="noopener noreferrer" data-focus="1" hidden>🎬 Трейлер ↗</a>
+          </div>
+        </div>
+      </div>
+      <div class="tv-row-block tv-detail-similar" id="tvSimilarBlock" hidden>
+        <div class="tv-row-head"><h3>Похожие</h3></div>
+        <div class="tv-row" id="tvSimilarRow"></div>
+      </div>
+    </div>
+  </section>
+
   <!-- Fullscreen TV Player Overlay -->
   <section class="tv-player-overlay" id="tvPlayerOverlay" hidden>
-    <video id="tvVideo" playsinline preload="metadata"></video>
+    <video id="tvVideo" playsinline preload="auto"></video>
+    <div class="tv-ext-wrap" id="tvExternalWrap" hidden>
+      <iframe id="tvExternalFrame" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin allow-forms allow-presentation"></iframe>
+    </div>
     <div class="tv-osd" id="tvOsd">
       <div class="tv-osd-top">
         <div>
-          <span class="tv-eyebrow" id="tvPlayerSub">Р—РђР“Р РЈР—РљРђ РџРћРўРћРљРђвЂ¦</span>
-          <h2 id="tvPlayerTitle">Р¤РёР»СЊРј</h2>
+          <span class="tv-eyebrow" id="tvPlayerSub">ЗАГРУЗКА ПОТОКА…</span>
+          <h2 id="tvPlayerTitle">Фильм</h2>
         </div>
         <div class="tv-osd-top-btns">
-          <button type="button" class="tv-btn tv-btn-secondary" id="tvOsdFav" data-focus="1">в™Ў РР·Р±СЂР°РЅРЅРѕРµ</button>
-          <button type="button" class="tv-btn tv-btn-secondary" id="tvOsdFullscreen" data-focus="1">в›¶ Р’РµСЃСЊ СЌРєСЂР°РЅ</button>
-          <button type="button" class="tv-btn tv-btn-secondary" id="tvOsdClose" data-focus="1">в†ђ РќР°Р·Р°Рґ</button>
+          <button type="button" class="tv-btn tv-btn-tab is-active" id="tvTabNative" data-focus="1">▶ Плеер KinoStream</button>
+          <button type="button" class="tv-btn tv-btn-tab" id="tvTabExternal" data-focus="1">🌐 Другие плееры</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvOsdFav" data-focus="1">♡ Избранное</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvOsdFullscreen" data-focus="1">⛶ Весь экран</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvOsdClose" data-focus="1">← Назад</button>
         </div>
       </div>
-      <div class="tv-osd-bottom">
+      <div class="tv-osd-bottom" id="tvNativeControls">
         <div class="tv-progress-row">
           <span id="tvTimeNow">00:00</span>
           <div class="tv-progress-track"><div class="tv-progress-fill" id="tvProgressFill"></div></div>
           <span id="tvTimeTotal">00:00</span>
         </div>
         <div class="tv-controls-row">
-          <button type="button" class="tv-btn tv-btn-primary" id="tvPlayPause" data-focus="1">вЏЇ РџР°СѓР·Р°</button>
-          <button type="button" class="tv-btn tv-btn-secondary" id="tvSeekBack" data-focus="1">вЏЄ в€’15СЃ</button>
-          <button type="button" class="tv-btn tv-btn-secondary" id="tvSeekFwd" data-focus="1">вЏ© +15СЃ</button>
-          <label class="tv-select-wrap">РСЃС‚РѕС‡РЅРёРє<select id="tvSourceSelect" data-focus="1"></select></label>
-          <label class="tv-select-wrap">РљР°С‡РµСЃС‚РІРѕ<select id="tvQualitySelect" data-focus="1" disabled><option value="-1">РђРІС‚Рѕ</option></select></label>
-          <label class="tv-select-wrap" id="tvSeasonWrap" hidden>РЎРµР·РѕРЅ<select id="tvSeasonSelect" data-focus="1"></select></label>
-          <label class="tv-select-wrap" id="tvEpisodeWrap" hidden>РЎРµСЂРёСЏ<select id="tvEpisodeSelect" data-focus="1"></select></label>
+          <button type="button" class="tv-btn tv-btn-primary" id="tvPlayPause" data-focus="1">⏯ Пауза</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvSeekBack" data-focus="1">⏪ −15с</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvSeekFwd" data-focus="1">⏩ +30с</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvSkipIntro" data-focus="1">⏭ Интро</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvSourceBtn" data-focus="1">Источник ▾</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvQualityBtn" data-focus="1" disabled>Качество: Авто</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvSubBtn" data-focus="1" disabled>Субтитры: Выкл</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvSeasonBtn" data-focus="1" hidden>Сезон 1 ▾</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvEpisodeBtn" data-focus="1" hidden>Серия 1 ▾</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvNextEp" data-focus="1" hidden>⏭ След. серия</button>
         </div>
+      </div>
+      <div class="tv-osd-bottom tv-ext-bar" id="tvExternalBar" hidden>
+        <div class="tv-controls-row">
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvExternalBtn" data-focus="1">Плеер: Iframe.cloud ▾</button>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvExternalReload" data-focus="1">↻ Обновить плеер</button>
+        </div>
+      </div>
+    </div>
+    <div class="tv-next-banner" id="tvNextBanner" hidden>
+      <span id="tvNextBannerText">Следующая серия через 10 сек…</span>
+      <button type="button" class="tv-btn tv-btn-primary" id="tvNextNow" data-focus="1">▶ Смотреть сейчас</button>
+      <button type="button" class="tv-btn tv-btn-secondary" id="tvNextCancel" data-focus="1">Отмена</button>
+    </div>
+    <div class="tv-picker-modal" id="tvPickerModal" hidden>
+      <div class="tv-picker-card">
+        <div class="tv-picker-head">
+          <h3 id="tvPickerTitle">Выбор</h3>
+          <button type="button" class="tv-btn tv-btn-secondary" id="tvPickerClose" data-focus="1">✕ Закрыть</button>
+        </div>
+        <div class="tv-picker-grid" id="tvPickerGrid"></div>
       </div>
     </div>
   </section>
@@ -173,4 +298,3 @@
   <script src="tv.js"></script>
 </body>
 </html>
-

@@ -1,5 +1,29 @@
 /* KinoStream TV · Catalog, QR Login, 1080p Player & D-Pad Navigation */
 (function () {
+  if (!Element.prototype.replaceChildren) {
+    Element.prototype.replaceChildren = function () {
+      while (this.firstChild) this.removeChild(this.firstChild);
+      for (var i = 0; i < arguments.length; i++) {
+        var n = arguments[i];
+        this.appendChild(typeof n === 'string' ? document.createTextNode(n) : n);
+      }
+    };
+  }
+  (function checkFlexGap() {
+    try {
+      var f = document.createElement('div');
+      f.style.display = 'flex';
+      f.style.flexDirection = 'column';
+      f.style.rowGap = '1px';
+      f.appendChild(document.createElement('div'));
+      f.appendChild(document.createElement('div'));
+      document.documentElement.appendChild(f);
+      var ok = f.scrollHeight === 1;
+      document.documentElement.removeChild(f);
+      if (!ok) document.documentElement.classList.add('no-flex-gap');
+    } catch (_) {}
+  })();
+
   const API_BASE = (window.KINO_API_BASE || '').replace(/\/$/, '');
   const $ = id => document.getElementById(id);
 
@@ -16,10 +40,16 @@
   let nativeReady = false;
   let lastSavedAt = 0;
   let osdTimer = null;
+  let startupTimer = null;
+  let playerTab = 'native';
   let qrPollTimer = null;
   let qrAttempt = 0;
   let lastFocusedCard = null;
+  let prefetchTimer = null;
   const failedIds = new Set();
+  const movieMetaCache = new Map();
+  const streamsCache = new Map();
+  const resolvedCache = new Map();
 
   function apiUrl(path) {
     return path.startsWith('http') ? path : `${API_BASE}${path}`;
@@ -84,6 +114,7 @@
       const wrap = document.createElement('div');
       wrap.className = 'tv-card-poster';
       const img = document.createElement('img');
+      img.decoding = 'async';
       img.loading = 'lazy';
       img.alt = title;
       img.src = safePoster(item.poster?.url || item.poster);
@@ -118,14 +149,24 @@
       sub.textContent = isHistory && item.is_series ? `Сезон ${item.season || 1} · Серия ${item.episode || 1}` : (item.year || (item.isSeries ? 'Сериал' : 'Фильм'));
       body.append(t, sub);
       btn.append(wrap, body);
+      btn.onfocus = () => schedulePrefetch(kpId);
+      btn.onmouseenter = () => schedulePrefetch(kpId);
       btn.onclick = () => {
         lastFocusedCard = btn;
-        openMoviePlayer(kpId, {
+        const stub = {
+          id: kpId,
           name: title,
           poster: { url: item.poster?.url || item.poster || '' },
           isSeries: !!(item.isSeries || item.is_series),
           year: item.year,
-        }, Number(item.season || 1), Number(item.episode || 1), Number(item.progress_seconds || 0));
+          rating: item.rating,
+          genres: item.genres,
+        };
+        if (isHistory) {
+          openMoviePlayer(kpId, stub, Number(item.season || 1), Number(item.episode || 1), Number(item.progress_seconds || 0));
+        } else {
+          openDetailModal(kpId, stub);
+        }
       };
       return btn;
     });
@@ -163,16 +204,54 @@
     }
   }
 
+  function fetchMovieMeta(kpId) {
+    if (movieMetaCache.has(kpId)) return Promise.resolve(movieMetaCache.get(kpId));
+    return tvFetch(`/api/movie/${kpId}`).then(r => r.json()).then(d => {
+      if (d) movieMetaCache.set(kpId, d);
+      return d;
+    });
+  }
+
+  function fetchStreamsCached(kpId, season = 1, episode = 1) {
+    const key = `${kpId}:${season}`;
+    if (streamsCache.has(key)) return Promise.resolve(streamsCache.get(key));
+    return tvFetch(`/api/movie/${kpId}/streams?season=${season}&episode=${episode}`).then(r => r.json()).then(d => {
+      if (d?.sources?.length) streamsCache.set(key, d);
+      return d;
+    });
+  }
+
+  function schedulePrefetch(kpId) {
+    clearTimeout(prefetchTimer);
+    if (!kpId) return;
+    prefetchTimer = setTimeout(() => {
+      fetchMovieMeta(kpId).catch(() => {});
+      fetchStreamsCached(kpId, 1, 1).catch(() => {});
+    }, 260);
+  }
+
   async function loadHome() {
-    await refreshAccount();
+    refreshAccount().catch(() => {});
     try {
-      const [catMov, catSer, hist] = await Promise.allSettled([
+      const snap = JSON.parse(sessionStorage.getItem('kino_tv_home_v1') || 'null');
+      if (snap?.movies?.length) {
+        tvMovies = snap.movies;
+        tvSeries = snap.series || [];
+        renderCards($('tvMoviesGrid'), tvMovies);
+        renderCards($('tvSeriesGrid'), tvSeries);
+        if (tvMovies[0]) setHero(tvMovies[0]);
+      }
+    } catch (_) {}
+    try {
+      const [catMov, catSer, hist, discNew, discCom] = await Promise.allSettled([
         tvFetch('/api/catalog?kind=movie&page=1').then(r => r.json()),
         tvFetch('/api/catalog?kind=series&page=1').then(r => r.json()),
         tvFetch('/api/history').then(r => r.json()),
+        tvFetch('/api/discover?kind=ALL&year_from=2025&year_to=2026&order=NUM_VOTE&page=1').then(r => r.json()),
+        tvFetch('/api/discover?kind=FILM&genre_id=13&order=NUM_VOTE&page=1').then(r => r.json()),
       ]);
-      tvMovies = catMov.status === 'fulfilled' ? (catMov.value.items || []) : [];
-      tvSeries = catSer.status === 'fulfilled' ? (catSer.value.items || []) : [];
+      tvMovies = catMov.status === 'fulfilled' ? (catMov.value.items || []) : tvMovies;
+      tvSeries = catSer.status === 'fulfilled' ? (catSer.value.items || []) : tvSeries;
       const historyItems = hist.status === 'fulfilled' ? (hist.value || []) : [];
       if (historyItems.length) {
         $('tvResumeBlock').hidden = false;
@@ -180,8 +259,65 @@
       }
       renderCards($('tvMoviesGrid'), tvMovies);
       renderCards($('tvSeriesGrid'), tvSeries);
+      if (discNew.status === 'fulfilled' && discNew.value?.items?.length) {
+        $('tvNewBlock').hidden = false;
+        renderCards($('tvNewRow'), discNew.value.items.slice(0, 14));
+      }
+      if (discCom.status === 'fulfilled' && discCom.value?.items?.length) {
+        $('tvComedyBlock').hidden = false;
+        renderCards($('tvComedyRow'), discCom.value.items.slice(0, 14));
+      }
       if (tvMovies[0]) setHero(tvMovies[0]);
+      try {
+        sessionStorage.setItem('kino_tv_home_v1', JSON.stringify({ movies: tvMovies.slice(0, 18), series: tvSeries.slice(0, 18) }));
+      } catch (_) {}
     } catch (_) {}
+  }
+
+  const feedState = { kind: 'ALL', order: 'NUM_VOTE', genre: '', yearFrom: '', yearTo: '', page: 1, items: [], loading: false };
+  const feedCache = new Map();
+
+  function buildFeedUrl(page = 1) {
+    const p = new URLSearchParams({ kind: feedState.kind, order: feedState.order, page: String(page) });
+    if (feedState.genre) p.set('genre_id', feedState.genre);
+    if (feedState.yearFrom) p.set('year_from', feedState.yearFrom);
+    if (feedState.yearTo) p.set('year_to', feedState.yearTo);
+    return `/api/discover?${p.toString()}`;
+  }
+
+  async function loadFeed(append = false) {
+    if (feedState.loading) return;
+    feedState.loading = true;
+    const targetPage = append ? feedState.page + 1 : 1;
+    const url = buildFeedUrl(targetPage);
+    if (!append && !feedCache.has(url)) {
+      $('tvFeedGrid').replaceChildren(Object.assign(document.createElement('div'), { className: 'tv-empty', textContent: 'Загружаем подборку…' }));
+    }
+    try {
+      const data = feedCache.get(url) || await (await tvFetch(url)).json();
+      feedCache.set(url, data);
+      feedState.page = targetPage;
+      const incoming = data?.items || [];
+      feedState.items = append ? [...feedState.items, ...incoming] : incoming;
+      renderCards($('tvFeedGrid'), feedState.items);
+      if ($('tvFeedMore')) $('tvFeedMore').hidden = !data?.has_more;
+    } catch (_) {
+      if (!append) renderCards($('tvFeedGrid'), []);
+      if ($('tvFeedMore')) $('tvFeedMore').hidden = true;
+    } finally {
+      feedState.loading = false;
+    }
+  }
+
+  function initFeedYearSelects() {
+    const yf = $('tvFeedYearFrom');
+    const yt = $('tvFeedYearTo');
+    if (!yf || !yt || yf.options.length > 1) return;
+    const curYear = new Date().getFullYear() + 1;
+    for (let y = curYear; y >= 1970; y--) {
+      yf.append(new Option(String(y), String(y)));
+      yt.append(new Option(String(y), String(y)));
+    }
   }
 
   async function switchTab(tab) {
@@ -189,12 +325,14 @@
     currentTab = tab;
     document.querySelectorAll('.tv-nav-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
     $('tvViewHome').hidden = tab !== 'home';
+    $('tvViewFeed').hidden = tab !== 'feed';
     $('tvViewSearch').hidden = tab !== 'search';
     $('tvViewFavorites').hidden = tab !== 'favorites';
     $('tvViewHistory').hidden = tab !== 'history';
 
     const titles = {
       home: ['БОЛЬШОЙ ЭКРАН', 'Что посмотрим?'],
+      feed: ['КИНОПОИСК · ПОДБОРКИ', 'Жанры и годы'],
       search: ['ПОИСК', 'Найти фильм или сериал'],
       favorites: ['КОЛЛЕКЦИЯ', 'Избранное'],
       history: ['ПРОСМОТРЫ', 'История'],
@@ -203,7 +341,10 @@
     $('tvEyebrow').textContent = ey;
     $('tvHeading').textContent = hd;
 
-    if (tab === 'favorites') {
+    if (tab === 'feed') {
+      initFeedYearSelects();
+      if (!feedState.items.length) loadFeed(false);
+    } else if (tab === 'favorites') {
       const items = await (await tvFetch('/api/favorites')).json().catch(() => []);
       renderCards($('tvFavoritesGrid'), items);
     } else if (tab === 'history') {
@@ -317,25 +458,179 @@
     if (!osd) return;
     osd.classList.remove('is-idle');
     clearTimeout(osdTimer);
-    if (!$('tvVideo').paused) {
+    if (playerTab === 'native' && !$('tvVideo').paused) {
       osdTimer = setTimeout(() => osd.classList.add('is-idle'), 5000);
     }
   }
 
+  function externalPlayersFor(kpId) {
+    return [
+      { id: 'iframe_cloud', label: 'Iframe.cloud (Все озвучки)', url: `https://iframe.cloud/iframe/${kpId}` },
+      { id: 'collaps_main', label: 'Collaps Плеер', url: `https://api.namy.ws/embed/kp/${kpId}` },
+      { id: 'collaps_mirror', label: 'Collaps Зеркало', url: `https://api.embr.ws/embed/kp/${kpId}` },
+    ];
+  }
+
+  let activeExternalId = 'iframe_cloud';
+  let currentQualityLabel = 'Авто';
+  let activeSubIndex = -1;
+  let nextBannerCancelled = false;
+  let pickerReturnEl = null;
+  let detailMovie = null;
+
+  function loadMoviePref(kpId) {
+    try { return JSON.parse(localStorage.getItem(`kino_tv_pref_${kpId}`) || 'null'); } catch (_) { return null; }
+  }
+  function saveMoviePref(kpId, patch) {
+    if (!kpId) return;
+    try {
+      const cur = loadMoviePref(kpId) || {};
+      localStorage.setItem(`kino_tv_pref_${kpId}`, JSON.stringify({ ...cur, ...patch }));
+    } catch (_) {}
+  }
+  function pickPreferredSource(list, kpId) {
+    if (!list?.length) return null;
+    const pref = loadMoviePref(kpId);
+    if (pref?.label) {
+      const exact = list.find(s => s.label === pref.label);
+      if (exact) return exact;
+      const bal = pref.label.split(' · ')[0];
+      const byBal = list.find(s => s.label?.startsWith(bal));
+      if (byBal) return byBal;
+    }
+    return list[0];
+  }
+
+  function closeDetailModal() {
+    $('tvDetailModal').hidden = true;
+    lastFocusedCard?.focus();
+  }
+
+  async function openDetailModal(kpId, stub) {
+    detailMovie = { ...stub, id: kpId };
+    $('tvDetailTitle').textContent = stub?.name || `Фильм #${kpId}`;
+    $('tvDetailPoster').src = safePoster(stub?.poster?.url || stub?.poster);
+    $('tvDetailMeta').textContent = [stub?.rating?.kp ? `★ КП ${Number(stub.rating.kp).toFixed(1)}` : '', stub?.year || '', stub?.isSeries ? 'Сериал' : 'Фильм'].filter(Boolean).join(' · ');
+    $('tvDetailDesc').textContent = 'Загружаем описание…';
+    $('tvDetailTrailer').hidden = true;
+    $('tvSimilarBlock').hidden = true;
+    $('tvDetailModal').hidden = false;
+    $('tvDetailPlay').focus();
+    schedulePrefetch(kpId);
+
+    const [metaRes, simRes, trRes] = await Promise.allSettled([
+      fetchMovieMeta(kpId),
+      tvFetch(`/api/movie/${kpId}/similar?limit=10`).then(r => r.json()),
+      tvFetch(`/api/movie/${kpId}/trailer`).then(r => r.json()),
+    ]);
+    if ($('tvDetailModal').hidden || Number(detailMovie?.id) !== Number(kpId)) return;
+    if (metaRes.status === 'fulfilled' && metaRes.value) {
+      const m = metaRes.value;
+      detailMovie = m;
+      $('tvDetailTitle').textContent = m.name || $('tvDetailTitle').textContent;
+      $('tvDetailPoster').src = safePoster(m.poster?.url);
+      $('tvDetailMeta').textContent = [
+        m.rating?.kp ? `★ КП ${Number(m.rating.kp).toFixed(1)}` : '',
+        m.rating?.imdb ? `IMDb ${Number(m.rating.imdb).toFixed(1)}` : '',
+        m.year || '',
+        (m.genres || []).slice(0, 3).map(g => g.name).filter(Boolean).join(', '),
+      ].filter(Boolean).join(' · ');
+      $('tvDetailDesc').textContent = m.description || m.shortDescription || 'Описание отсутствует.';
+    } else {
+      $('tvDetailDesc').textContent = '';
+    }
+    if (trRes.status === 'fulfilled' && trRes.value?.url) {
+      $('tvDetailTrailer').href = trRes.value.url;
+      $('tvDetailTrailer').hidden = false;
+    }
+    if (simRes.status === 'fulfilled' && Array.isArray(simRes.value) && simRes.value.length) {
+      $('tvSimilarBlock').hidden = false;
+      renderCards($('tvSimilarRow'), simRes.value);
+    }
+  }
+
+  function openPickerModal(title, items, onPick, { wide = false, returnEl = null } = {}) {
+    pickerReturnEl = returnEl || document.activeElement;
+    $('tvPickerTitle').textContent = title;
+    const grid = $('tvPickerGrid');
+    grid.classList.toggle('is-wide', !!wide);
+    const btns = items.map(it => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `tv-btn tv-btn-secondary tv-picker-item${it.selected ? ' is-selected' : ''}`;
+      b.dataset.focus = '1';
+      b.textContent = it.label;
+      b.onclick = () => {
+        closePickerModal();
+        onPick(it.value, it);
+      };
+      return b;
+    });
+    grid.replaceChildren(...btns);
+    $('tvPickerModal').hidden = false;
+    (btns.find(b => b.classList.contains('is-selected')) || btns[0] || $('tvPickerClose')).focus();
+    pokeOsd();
+  }
+
+  function closePickerModal() {
+    $('tvPickerModal').hidden = true;
+    (pickerReturnEl || $('tvPlayPause'))?.focus();
+    pickerReturnEl = null;
+    pokeOsd();
+  }
+
+  function setPlayerTab(tab) {
+    playerTab = tab === 'external' ? 'external' : 'native';
+    const isExt = playerTab === 'external';
+    $('tvTabNative')?.classList.toggle('is-active', !isExt);
+    $('tvTabExternal')?.classList.toggle('is-active', isExt);
+    $('tvPlayerOverlay')?.classList.toggle('is-external', isExt);
+    $('tvVideo').hidden = isExt;
+    $('tvNativeControls').hidden = isExt;
+    $('tvExternalWrap').hidden = !isExt;
+    $('tvExternalBar').hidden = !isExt;
+    if (isExt) {
+      disposeTvPlayer();
+      const list = externalPlayersFor(activeMovie?.id || 0);
+      const chosen = list.find(p => p.id === activeExternalId) || list[0];
+      if (chosen && activeMovie?.id) {
+        activeExternalId = chosen.id;
+        if ($('tvExternalBtn')) $('tvExternalBtn').textContent = `Плеер: ${chosen.label.split(' ')[0]} ▾`;
+        $('tvExternalFrame').src = chosen.url;
+        $('tvPlayerSub').textContent = chosen.label;
+      }
+    } else {
+      $('tvExternalFrame').src = 'about:blank';
+      if (activeSource) startSource(activeSource, 0);
+    }
+    pokeOsd();
+  }
+
   function disposeTvPlayer() {
+    clearTimeout(startupTimer);
     nativeReady = false;
+    nextBannerCancelled = false;
+    if ($('tvNextBanner')) $('tvNextBanner').hidden = true;
     const v = $('tvVideo');
     v.pause();
+    [...v.querySelectorAll('track')].forEach(t => t.remove());
     if (tvHls) { tvHls.destroy(); tvHls = null; }
     v.removeAttribute('src');
     v.load();
   }
 
+  function safeExitFullscreen() {
+    if (!document.fullscreenElement || !document.exitFullscreen) return;
+    try { Promise.resolve(document.exitFullscreen()).catch(() => {}); } catch (_) {}
+  }
+
   function closePlayer() {
     saveProgress(true);
     disposeTvPlayer();
+    $('tvPickerModal').hidden = true;
+    $('tvExternalFrame').src = 'about:blank';
     $('tvPlayerOverlay').hidden = true;
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    safeExitFullscreen();
     (lastFocusedCard || $('tvHeroPlay'))?.focus();
   }
 
@@ -360,19 +655,51 @@
     }).catch(() => {});
   }
 
+  function orderedEpisodes() {
+    const map = new Map();
+    for (const s of playbackSources) {
+      if (s.stub) continue;
+      const key = `${s.season}:${s.episode}`;
+      if (!map.has(key)) map.set(key, { season: Number(s.season), episode: Number(s.episode) });
+    }
+    return [...map.values()].sort((a, b) => a.season - b.season || a.episode - b.episode);
+  }
+
   function updateEpisodeSelectors() {
-    const seasons = [...new Set(playbackSources.map(s => s.season))].sort((a, b) => a - b);
+    const seasons = [...new Set(playbackSources.map(s => Number(s.season)))].sort((a, b) => a - b);
     const isSeries = !!(activeMovie?.isSeries || seasons.length > 1 || playbackSources.some(s => s.episode > 1));
-    $('tvSeasonWrap').hidden = !isSeries;
-    $('tvEpisodeWrap').hidden = !isSeries;
-    $('tvSeasonSelect').replaceChildren(...seasons.map(s => new Option(`Сезон ${s}`, s)));
-    $('tvSeasonSelect').value = currentSeason;
-    const eps = [...new Set(playbackSources.filter(s => s.season === currentSeason && !s.stub).map(s => s.episode))].sort((a, b) => a - b);
-    $('tvEpisodeSelect').replaceChildren(...eps.map(e => new Option(`Серия ${e}`, e)));
-    $('tvEpisodeSelect').value = currentEpisode;
-    const srcs = playbackSources.filter(s => s.season === currentSeason && s.episode === currentEpisode && !s.stub);
-    $('tvSourceSelect').replaceChildren(...srcs.map(s => new Option(s.label, s.id)));
-    if (activeSource) $('tvSourceSelect').value = activeSource.id;
+    if ($('tvSeasonBtn')) {
+      $('tvSeasonBtn').hidden = !isSeries;
+      $('tvSeasonBtn').textContent = `Сезон ${currentSeason} ▾`;
+    }
+    if ($('tvEpisodeBtn')) {
+      $('tvEpisodeBtn').hidden = !isSeries;
+      $('tvEpisodeBtn').textContent = `Серия ${currentEpisode} ▾`;
+    }
+    if ($('tvSourceBtn')) {
+      $('tvSourceBtn').textContent = activeSource ? `${activeSource.label} ▾` : 'Источник ▾';
+    }
+    const all = orderedEpisodes();
+    const at = all.findIndex(e => e.season === currentSeason && e.episode === currentEpisode);
+    if ($('tvNextEp')) $('tvNextEp').hidden = !isSeries || at < 0 || at >= all.length - 1;
+  }
+
+  function prefetchNextEpisode() {
+    if (!activeMovie?.id) return;
+    const all = orderedEpisodes();
+    const at = all.findIndex(e => e.season === currentSeason && e.episode === currentEpisode);
+    const nxt = at >= 0 ? all[at + 1] : null;
+    if (!nxt) return;
+    const nextSrc = playbackSources.find(s => s.season === nxt.season && s.episode === nxt.episode && !s.stub && s.lazy && !s.url);
+    if (nextSrc) {
+      const cacheKey = `${activeMovie.id}:${nextSrc.id}`;
+      if (!resolvedCache.has(cacheKey)) {
+        tvFetch(`/api/movie/${activeMovie.id}/streams/resolve?source_id=${encodeURIComponent(nextSrc.id)}`)
+          .then(r => r.json())
+          .then(res => { if (res?.url) resolvedCache.set(cacheKey, res); })
+          .catch(() => {});
+      }
+    }
   }
 
   async function startSource(source, resumeSec = 0) {
@@ -386,15 +713,27 @@
     currentEpisode = source.episode;
     updateEpisodeSelectors();
     $('tvPlayerSub').textContent = `Подключаем ${source.label}…`;
-    $('tvQualitySelect').replaceChildren(new Option('Авто', '-1'));
-    $('tvQualitySelect').disabled = true;
+    currentQualityLabel = 'Авто';
+    activeSubIndex = -1;
+    if ($('tvQualityBtn')) {
+      $('tvQualityBtn').textContent = 'Качество: Авто';
+      $('tvQualityBtn').disabled = true;
+    }
+    if ($('tvSubBtn')) {
+      const hasSubs = Array.isArray(source.subtitles) && source.subtitles.length > 0;
+      $('tvSubBtn').disabled = !hasSubs;
+      $('tvSubBtn').textContent = hasSubs ? 'Субтитры: Выкл ▾' : 'Субтитры: Выкл';
+    }
 
     let streamUrl = source.url;
     let streamType = source.type;
     if (source.lazy && !streamUrl) {
+      const cacheKey = `${activeMovie.id}:${source.id}`;
       try {
-        const res = await (await tvFetch(`/api/movie/${activeMovie.id}/streams/resolve?source_id=${encodeURIComponent(source.id)}`)).json();
+        const res = resolvedCache.get(cacheKey)
+          || await (await tvFetch(`/api/movie/${activeMovie.id}/streams/resolve?source_id=${encodeURIComponent(source.id)}`)).json();
         if (res?.url) {
+          resolvedCache.set(cacheKey, res);
           streamUrl = source.url = res.url;
           streamType = source.type = res.type || source.type;
           source.lazy = false;
@@ -407,6 +746,7 @@
     streamUrl = apiUrl(streamUrl);
     const v = $('tvVideo');
     const onMeta = () => {
+      clearTimeout(startupTimer);
       nativeReady = true;
       if (resumeSec > 5 && Number.isFinite(v.duration)) {
         v.currentTime = Math.min(resumeSec, Math.max(0, v.duration - 2));
@@ -414,21 +754,49 @@
       $('tvPlayerSub').textContent = source.label;
       v.play().catch(() => {});
       pokeOsd();
+      prefetchNextEpisode();
     };
     v.addEventListener('loadedmetadata', onMeta, { once: true });
 
+    startupTimer = setTimeout(() => {
+      if (!nativeReady && activeSource?.id === source.id) {
+        failoverSource(source, resumeSec);
+      }
+    }, 8000);
+
     const hasMse = !!(window.MediaSource || window.ManagedMediaSource || window.WebKitMediaSource);
     if (streamType === 'hls' && (hasMse || !v.canPlayType('application/vnd.apple.mpegurl')) && window.Hls?.isSupported()) {
-      tvHls = new Hls({ maxBufferLength: 30, backBufferLength: 30, abrEwmaDefaultEstimate: 10000000 });
+      tvHls = new Hls({
+        maxBufferLength: 20,
+        maxMaxBufferLength: 40,
+        backBufferLength: 15,
+        startFragPrefetch: true,
+        lowLatencyMode: false,
+        manifestLoadingTimeOut: 7000,
+        fragLoadingTimeOut: 10000,
+        abrEwmaDefaultEstimate: 10000000,
+      });
       tvHls.attachMedia(v);
       tvHls.loadSource(streamUrl);
       tvHls.on(Hls.Events.MANIFEST_PARSED, () => {
-        $('tvQualitySelect').replaceChildren(
-          new Option('Авто', '-1'),
-          ...tvHls.levels.map((lvl, idx) => new Option(formatQ(lvl), idx)),
-        );
-        if (tvHls.levels.length > 1) tvHls.startLevel = tvHls.levels.length - 1;
-        $('tvQualitySelect').disabled = false;
+        const pref = loadMoviePref(activeMovie?.id);
+        let chosenIdx = tvHls.levels.length > 1 ? tvHls.levels.length - 1 : -1;
+        if (pref?.qualityHeight && tvHls.levels.length > 1) {
+          const matchIdx = tvHls.levels.findIndex(l => l.height === pref.qualityHeight);
+          if (matchIdx >= 0) chosenIdx = matchIdx;
+        }
+        if ($('tvQualityBtn')) {
+          $('tvQualityBtn').disabled = tvHls.levels.length <= 1;
+          $('tvQualityBtn').textContent = chosenIdx >= 0 ? `Качество: ${formatQ(tvHls.levels[chosenIdx])} ▾` : 'Качество: Авто';
+        }
+        if (chosenIdx >= 0) tvHls.startLevel = tvHls.currentLevel = chosenIdx;
+      });
+      tvHls.on(Hls.Events.SUBTITLE_TRACKS_UPDATED, () => {
+        const hasAny = (activeSource?.subtitles?.length || 0) > 0 || (tvHls?.subtitleTracks?.length || 0) > 0;
+        if ($('tvSubBtn') && hasAny) {
+          $('tvSubBtn').disabled = false;
+          $('tvSubBtn').textContent = activeSubIndex >= 0 ? 'Субтитры: Вкл ▾' : 'Субтитры: Выкл ▾';
+        }
       });
       tvHls.on(Hls.Events.ERROR, (_, data) => {
         if (data.fatal) failoverSource(source, resumeSec);
@@ -450,6 +818,16 @@
     activeMovie = { id: kpId, name: stubMovie?.name || `Фильм #${kpId}`, poster: stubMovie?.poster || {}, isSeries: !!stubMovie?.isSeries };
     currentSeason = season;
     currentEpisode = episode;
+    playerTab = 'native';
+    $('tvTabNative')?.classList.add('is-active');
+    $('tvTabExternal')?.classList.remove('is-active');
+    $('tvPlayerOverlay')?.classList.remove('is-external');
+    $('tvVideo').hidden = false;
+    $('tvNativeControls').hidden = false;
+    $('tvExternalWrap').hidden = true;
+    $('tvExternalBar').hidden = true;
+    $('tvPickerModal').hidden = true;
+    $('tvExternalFrame').src = 'about:blank';
     $('tvPlayerTitle').textContent = activeMovie.name;
     $('tvPlayerSub').textContent = 'Ищем рабочий Full HD источник…';
     $('tvPlayerOverlay').hidden = false;
@@ -458,22 +836,22 @@
 
     try {
       const [metaRes, streamRes] = await Promise.allSettled([
-        tvFetch(`/api/movie/${kpId}`).then(r => r.json()),
-        tvFetch(`/api/movie/${kpId}/streams?season=${season}&episode=${episode}`).then(r => r.json()),
+        fetchMovieMeta(kpId),
+        fetchStreamsCached(kpId, season, episode),
       ]);
       if (metaRes.status === 'fulfilled' && metaRes.value) {
         activeMovie = metaRes.value;
         $('tvPlayerTitle').textContent = activeMovie.name || `Фильм #${kpId}`;
       }
-      playbackSources = streamRes.status === 'fulfilled' ? (streamRes.value.sources || []) : [];
-      const first = playbackSources.find(s => s.season === currentSeason && s.episode === currentEpisode && !s.stub)
-        || playbackSources.find(s => !s.stub);
+      playbackSources = streamRes.status === 'fulfilled' && streamRes.value?.sources ? streamRes.value.sources.map(s => ({ ...s })) : [];
+      const exactList = playbackSources.filter(s => Number(s.season) === Number(currentSeason) && Number(s.episode) === Number(currentEpisode) && !s.stub);
+      const first = pickPreferredSource(exactList, kpId) || playbackSources.find(s => !s.stub);
       if (first) {
         currentSeason = first.season;
         currentEpisode = first.episode;
         await startSource(first, resumeSec);
       } else {
-        $('tvPlayerSub').textContent = 'Потоки для этого фильма пока недоступны';
+        $('tvPlayerSub').textContent = 'Потоки не найдены — откройте «Другие плееры»';
       }
     } catch (e) {
       $('tvPlayerSub').textContent = e.message || 'Ошибка загрузки';
@@ -486,7 +864,50 @@
   });
   $('tvSearchGo').onclick = () => runSearch($('tvSearchInput').value);
   $('tvSearchInput').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch($('tvSearchInput').value); });
-  document.querySelectorAll('.tv-chip-btn').forEach(btn => { btn.onclick = () => runSearch(btn.dataset.q); });
+  document.querySelectorAll('#tvQuickChips .tv-chip-btn').forEach(btn => { btn.onclick = () => runSearch(btn.dataset.q); });
+
+  document.querySelectorAll('#tvFeedKindGroup .tv-chip-btn').forEach(btn => {
+    btn.onclick = () => {
+      feedState.kind = btn.dataset.kind || 'ALL';
+      document.querySelectorAll('#tvFeedKindGroup .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+      loadFeed(false);
+    };
+  });
+  document.querySelectorAll('#tvFeedOrderGroup .tv-chip-btn').forEach(btn => {
+    btn.onclick = () => {
+      feedState.order = btn.dataset.order || 'NUM_VOTE';
+      document.querySelectorAll('#tvFeedOrderGroup .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+      loadFeed(false);
+    };
+  });
+  document.querySelectorAll('#tvFeedGenres .tv-chip-btn').forEach(btn => {
+    btn.onclick = () => {
+      feedState.genre = btn.dataset.genre || '';
+      document.querySelectorAll('#tvFeedGenres .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+      loadFeed(false);
+    };
+  });
+  document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(btn => {
+    btn.onclick = () => {
+      feedState.yearFrom = btn.dataset.yf || '';
+      feedState.yearTo = btn.dataset.yt || '';
+      if ($('tvFeedYearFrom')) $('tvFeedYearFrom').value = feedState.yearFrom;
+      if ($('tvFeedYearTo')) $('tvFeedYearTo').value = feedState.yearTo;
+      document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
+      loadFeed(false);
+    };
+  });
+  $('tvFeedYearFrom')?.addEventListener('change', () => {
+    feedState.yearFrom = $('tvFeedYearFrom').value;
+    document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(b => b.classList.remove('is-active'));
+    loadFeed(false);
+  });
+  $('tvFeedYearTo')?.addEventListener('change', () => {
+    feedState.yearTo = $('tvFeedYearTo').value;
+    document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(b => b.classList.remove('is-active'));
+    loadFeed(false);
+  });
+  if ($('tvFeedMore')) $('tvFeedMore').onclick = () => loadFeed(true);
 
   $('tvQrClose').onclick = closeQrModal;
   $('tvQrBackdrop').onclick = closeQrModal;
@@ -497,40 +918,175 @@
   $('tvOsdFav').onclick = () => toggleFavorite(activeMovie, $('tvOsdFav'));
   $('tvOsdFullscreen').onclick = () => {
     const el = $('tvPlayerOverlay');
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-    else el.requestFullscreen?.().catch(() => {});
+    if (document.fullscreenElement) safeExitFullscreen();
+    else if (el.requestFullscreen) {
+      try { Promise.resolve(el.requestFullscreen()).catch(() => {}); } catch (_) {}
+    }
   };
   $('tvPlayPause').onclick = () => {
     const v = $('tvVideo');
     if (v.paused) v.play().catch(() => {}); else v.pause();
     pokeOsd();
   };
-  $('tvSeekBack').onclick = () => { $('tvVideo').currentTime = Math.max(0, $('tvVideo').currentTime - 15); pokeOsd(); };
-  $('tvSeekFwd').onclick = () => { const v = $('tvVideo'); if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, v.currentTime + 15); pokeOsd(); };
-  $('tvSourceSelect').onchange = () => {
-    const s = playbackSources.find(x => x.id === $('tvSourceSelect').value);
-    if (s) startSource(s, $('tvVideo').currentTime || 0);
+  $('tvDetailClose').onclick = closeDetailModal;
+  $('tvDetailBackdrop').onclick = closeDetailModal;
+  $('tvDetailPlay').onclick = () => {
+    const m = detailMovie;
+    $('tvDetailModal').hidden = true;
+    if (m) openMoviePlayer(Number(m.id), m);
   };
-  $('tvQualitySelect').onchange = () => { if (tvHls) tvHls.currentLevel = Number($('tvQualitySelect').value); pokeOsd(); };
-  $('tvSeasonSelect').onchange = async () => {
-    currentSeason = Number($('tvSeasonSelect').value);
+  $('tvDetailFav').onclick = () => toggleFavorite(detailMovie, $('tvDetailFav'));
+
+  $('tvSeekBack').onclick = () => { $('tvVideo').currentTime = Math.max(0, $('tvVideo').currentTime - 15); pokeOsd(); };
+  $('tvSeekFwd').onclick = () => { const v = $('tvVideo'); if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration, v.currentTime + 30); pokeOsd(); };
+  $('tvSkipIntro').onclick = () => { const v = $('tvVideo'); if (Number.isFinite(v.duration)) v.currentTime = Math.min(v.duration - 1, v.currentTime + 85); pokeOsd(); };
+  $('tvSourceBtn').onclick = () => {
+    const srcs = playbackSources.filter(s => Number(s.season) === currentSeason && Number(s.episode) === currentEpisode && !s.stub);
+    if (!srcs.length) return;
+    openPickerModal(
+      'Выбор источника / озвучки',
+      srcs.map(s => ({ label: s.label, value: s.id, selected: activeSource?.id === s.id })),
+      id => {
+        const s = playbackSources.find(x => x.id === id);
+        if (s) {
+          saveMoviePref(activeMovie?.id, { label: s.label });
+          startSource(s, $('tvVideo').currentTime || 0);
+        }
+      },
+      { wide: true, returnEl: $('tvSourceBtn') },
+    );
+  };
+  $('tvQualityBtn').onclick = () => {
+    if (!tvHls || !tvHls.levels?.length) return;
+    const opts = [
+      { label: 'Авто', value: -1, selected: tvHls.currentLevel === -1 },
+      ...tvHls.levels.map((lvl, idx) => ({ label: formatQ(lvl), value: idx, selected: tvHls.currentLevel === idx })),
+    ];
+    openPickerModal(
+      'Качество видео',
+      opts,
+      val => {
+        const num = Number(val);
+        tvHls.currentLevel = num;
+        currentQualityLabel = num < 0 ? 'Авто' : formatQ(tvHls.levels[num]);
+        $('tvQualityBtn').textContent = `Качество: ${currentQualityLabel} ▾`;
+        saveMoviePref(activeMovie?.id, { qualityHeight: num >= 0 ? tvHls.levels[num]?.height : 0 });
+      },
+      { returnEl: $('tvQualityBtn') },
+    );
+  };
+  $('tvSubBtn').onclick = () => {
+    const hlsTracks = tvHls?.subtitleTracks || [];
+    const extSubs = activeSource?.subtitles || [];
+    const opts = [{ label: 'Выкл', value: -1, selected: activeSubIndex === -1 }];
+    if (hlsTracks.length) {
+      hlsTracks.forEach((tr, idx) => opts.push({ label: tr.name || tr.lang || `Дорожка ${idx + 1}`, value: `hls:${idx}`, selected: activeSubIndex === `hls:${idx}` }));
+    } else {
+      extSubs.forEach((sub, idx) => opts.push({ label: sub.label || sub.language || `Субтитры ${idx + 1}`, value: `vtt:${idx}`, selected: activeSubIndex === `vtt:${idx}` }));
+    }
+    openPickerModal('Субтитры', opts, val => {
+      activeSubIndex = val;
+      const v = $('tvVideo');
+      [...v.querySelectorAll('track')].forEach(t => t.remove());
+      if (tvHls) tvHls.subtitleTrack = -1;
+      if (typeof val === 'string' && val.startsWith('hls:') && tvHls) {
+        tvHls.subtitleTrack = Number(val.split(':')[1]);
+      } else if (typeof val === 'string' && val.startsWith('vtt:')) {
+        const sub = extSubs[Number(val.split(':')[1])];
+        if (sub?.url) {
+          const tr = document.createElement('track');
+          tr.kind = 'subtitles';
+          tr.label = sub.label || 'Субтитры';
+          tr.srclang = sub.language || 'ru';
+          tr.src = apiUrl(sub.url);
+          tr.default = true;
+          v.append(tr);
+          if (v.textTracks?.[0]) v.textTracks[0].mode = 'showing';
+        }
+      }
+      $('tvSubBtn').textContent = val === -1 ? 'Субтитры: Выкл ▾' : 'Субтитры: Вкл ▾';
+    }, { returnEl: $('tvSubBtn') });
+  };
+  $('tvTabNative').onclick = () => setPlayerTab('native');
+  $('tvTabExternal').onclick = () => setPlayerTab('external');
+  $('tvExternalBtn').onclick = () => {
+    const list = externalPlayersFor(activeMovie?.id || 0);
+    openPickerModal(
+      'Выбор внешнего плеера',
+      list.map(p => ({ label: p.label, value: p.id, selected: p.id === activeExternalId })),
+      id => {
+        activeExternalId = id;
+        setPlayerTab('external');
+      },
+      { wide: true, returnEl: $('tvExternalBtn') },
+    );
+  };
+  $('tvExternalReload').onclick = () => { if (playerTab === 'external') setPlayerTab('external'); };
+  $('tvPickerClose').onclick = closePickerModal;
+
+  async function selectSeason(targetSeason, targetEpisode = null) {
+    failedIds.clear();
+    currentSeason = targetSeason;
+    const hasStubs = playbackSources.some(s => s.season === currentSeason && s.stub);
     let avail = playbackSources.filter(s => s.season === currentSeason && !s.stub);
-    if (!avail.length) {
-      const live = await (await tvFetch(`/api/movie/${activeMovie.id}/streams?season=${currentSeason}&episode=1`)).json().catch(() => null);
+    if (!avail.length || hasStubs) {
+      $('tvPlayerSub').textContent = `Загружаем сезон ${currentSeason}…`;
+      const live = await fetchStreamsCached(activeMovie.id, currentSeason, targetEpisode || 1).catch(() => null);
       if (live?.sources?.length) {
         playbackSources = playbackSources.filter(s => !(s.season === currentSeason && s.stub));
-        live.sources.forEach(s => { if (!playbackSources.some(p => p.id === s.id)) playbackSources.push(s); });
+        live.sources.forEach(s => { if (!playbackSources.some(p => p.id === s.id)) playbackSources.push({ ...s }); });
         avail = playbackSources.filter(s => s.season === currentSeason && !s.stub);
       }
     }
-    currentEpisode = avail[0]?.episode || 1;
-    startSource(avail[0], 0);
+    const eps = [...new Set(avail.map(s => Number(s.episode)))].sort((a, b) => a - b);
+    currentEpisode = (targetEpisode && eps.includes(targetEpisode)) ? targetEpisode : (eps[0] || 1);
+    const chosen = pickPreferredSource(avail.filter(s => Number(s.episode) === currentEpisode), activeMovie?.id);
+    startSource(chosen, 0);
+  }
+
+  $('tvSeasonBtn').onclick = () => {
+    const seasons = [...new Set(playbackSources.map(s => Number(s.season)))].sort((a, b) => a - b);
+    if (!seasons.length) return;
+    openPickerModal(
+      'Выбор сезона',
+      seasons.map(s => ({ label: `Сезон ${s}`, value: s, selected: s === currentSeason })),
+      s => selectSeason(Number(s)),
+      { returnEl: $('tvSeasonBtn') },
+    );
   };
-  $('tvEpisodeSelect').onchange = () => {
-    currentEpisode = Number($('tvEpisodeSelect').value);
-    const s = playbackSources.find(x => x.season === currentSeason && x.episode === currentEpisode && !x.stub);
-    startSource(s, 0);
+  $('tvEpisodeBtn').onclick = () => {
+    const eps = [...new Set(playbackSources.filter(s => Number(s.season) === currentSeason && !s.stub).map(s => Number(s.episode)))].sort((a, b) => a - b);
+    if (!eps.length) return;
+    openPickerModal(
+      `Сезон ${currentSeason} · Выбор серии`,
+      eps.map(e => ({ label: `Серия ${e}`, value: e, selected: e === currentEpisode })),
+      ep => {
+        failedIds.clear();
+        currentEpisode = Number(ep);
+        const s = pickPreferredSource(playbackSources.filter(x => Number(x.season) === currentSeason && Number(x.episode) === currentEpisode && !x.stub), activeMovie?.id);
+        startSource(s, 0);
+      },
+      { returnEl: $('tvEpisodeBtn') },
+    );
   };
+  $('tvNextEp').onclick = () => {
+    const all = orderedEpisodes();
+    const at = all.findIndex(e => e.season === currentSeason && e.episode === currentEpisode);
+    const nxt = at >= 0 ? all[at + 1] : null;
+    if (!nxt) return;
+    if (nxt.season !== currentSeason) selectSeason(nxt.season, nxt.episode);
+    else {
+      failedIds.clear();
+      currentEpisode = nxt.episode;
+      const s = pickPreferredSource(playbackSources.filter(x => Number(x.season) === currentSeason && Number(x.episode) === currentEpisode && !x.stub), activeMovie?.id);
+      startSource(s, 0);
+    }
+  };
+  $('tvNextNow').onclick = () => $('tvNextEp').click();
+  $('tvNextCancel').onclick = () => { nextBannerCancelled = true; $('tvNextBanner').hidden = true; };
+  $('tvVideo').addEventListener('ended', () => {
+    if (playerTab === 'native' && !$('tvNextEp').hidden && !nextBannerCancelled) $('tvNextEp').click();
+  });
 
   $('tvVideo').addEventListener('play', () => { $('tvPlayPause').textContent = '⏸ Пауза'; pokeOsd(); });
   $('tvVideo').addEventListener('pause', () => { $('tvPlayPause').textContent = '▶ Смотреть'; saveProgress(true); pokeOsd(); });
@@ -538,7 +1094,16 @@
     const v = $('tvVideo');
     $('tvTimeNow').textContent = fmtTime(v.currentTime);
     $('tvTimeTotal').textContent = fmtTime(v.duration);
-    if (v.duration > 0) $('tvProgressFill').style.width = `${Math.min(100, (v.currentTime / v.duration) * 100)}%`;
+    if (v.duration > 0) {
+      $('tvProgressFill').style.width = `${Math.min(100, (v.currentTime / v.duration) * 100)}%`;
+      const rem = Math.ceil(v.duration - v.currentTime);
+      if (playerTab === 'native' && !$('tvNextEp').hidden && !nextBannerCancelled && rem > 0 && rem <= 10) {
+        $('tvNextBannerText').textContent = `Следующая серия через ${rem} сек…`;
+        $('tvNextBanner').hidden = false;
+      } else if (rem > 10 && !$('tvNextBanner').hidden) {
+        $('tvNextBanner').hidden = true;
+      }
+    }
     saveProgress(false);
   });
   $('tvVideo').addEventListener('error', () => { if (activeSource) failoverSource(activeSource, $('tvVideo').currentTime); });
@@ -546,7 +1111,11 @@
 
   // D-Pad Spatial Navigation for Smart TV / Android TV remotes
   function spatialMove(dir) {
-    const scope = !$('tvPlayerOverlay').hidden ? $('tvPlayerOverlay') : (!$('tvQrModal').hidden ? $('tvQrModal') : document);
+    const scope = !$('tvPickerModal').hidden
+      ? $('tvPickerModal')
+      : (!$('tvPlayerOverlay').hidden
+        ? $('tvPlayerOverlay')
+        : (!$('tvDetailModal').hidden ? $('tvDetailModal') : (!$('tvQrModal').hidden ? $('tvQrModal') : document)));
     const nodes = [...scope.querySelectorAll('[data-focus="1"]')].filter(el => {
       if (el.disabled || el.hidden || el.closest('[hidden]')) return false;
       const r = el.getBoundingClientRect();
@@ -554,9 +1123,16 @@
     });
     if (!nodes.length) return;
     const cur = document.activeElement;
-    if (!cur || !nodes.includes(cur)) { nodes[0].focus(); return; }
+    if (!cur || !nodes.includes(cur)) {
+      const preferred = (scope === $('tvPlayerOverlay') && !$(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause').disabled)
+        ? $(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause')
+        : nodes[0];
+      preferred.focus();
+      return;
+    }
     const cr = cur.getBoundingClientRect();
     const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
+    const orthoWeight = (scope === $('tvPlayerOverlay') && (dir === 'ArrowUp' || dir === 'ArrowDown')) ? 0.45 : 2.2;
     let best = null, bestScore = Infinity;
     for (const el of nodes) {
       if (el === cur) continue;
@@ -567,7 +1143,7 @@
       else if (dir === 'ArrowLeft') { if (dx >= -6) continue; primary = -dx; ortho = Math.abs(dy); }
       else if (dir === 'ArrowDown') { if (dy <= 6) continue; primary = dy; ortho = Math.abs(dx); }
       else if (dir === 'ArrowUp') { if (dy >= -6) continue; primary = -dy; ortho = Math.abs(dx); }
-      const score = primary + ortho * 2.2;
+      const score = primary + ortho * orthoWeight;
       if (score < bestScore) { bestScore = score; best = el; }
     }
     if (best) {
@@ -577,15 +1153,41 @@
   }
 
   document.addEventListener('keydown', e => {
-    if (!$('tvPlayerOverlay').hidden) pokeOsd();
+    const playerOpen = !$('tvPlayerOverlay').hidden;
+    const wasIdle = playerOpen && $('tvOsd').classList.contains('is-idle');
+    if (playerOpen) pokeOsd();
+
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
-      if (!$('tvPlayerOverlay').hidden) { e.preventDefault(); closePlayer(); return; }
+      if (!$('tvPickerModal').hidden) { e.preventDefault(); closePickerModal(); return; }
+      if (playerOpen) { e.preventDefault(); closePlayer(); return; }
+      if (!$('tvDetailModal').hidden) { e.preventDefault(); closeDetailModal(); return; }
       if (!$('tvQrModal').hidden) { e.preventDefault(); closeQrModal(); return; }
     }
+
+    if (playerOpen && $('tvPickerModal').hidden) {
+      if (e.key === 'MediaPlayPause' || e.key === 'MediaPlay' || e.key === 'MediaPause' || e.key === ' ') {
+        e.preventDefault();
+        $('tvPlayPause').click();
+        return;
+      }
+      if (e.key === 'MediaFastForward') { e.preventDefault(); $('tvSeekFwd').click(); return; }
+      if (e.key === 'MediaRewind') { e.preventDefault(); $('tvSeekBack').click(); return; }
+      if (wasIdle && (e.key === 'Enter' || e.key === 'Select' || e.key === 'DPadCenter')) {
+        e.preventDefault();
+        $('tvPlayPause').focus();
+        return;
+      }
+    }
+
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT') return;
+      if (tag === 'INPUT' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+      if (tag === 'SELECT') return;
       e.preventDefault();
+      if (wasIdle && $('tvPickerModal').hidden) {
+        $(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause').focus();
+        return;
+      }
       spatialMove(e.key);
     }
   });
