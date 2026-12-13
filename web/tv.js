@@ -355,7 +355,12 @@
     const k = FEED_KINDS.find(x => x.value === feedState.kind) || FEED_KINDS[0];
     const o = FEED_ORDERS.find(x => x.value === feedState.order) || FEED_ORDERS[0];
     const g = FEED_GENRES.find(x => x.value === feedState.genre) || FEED_GENRES[0];
-    const y = FEED_YEARS.find(x => x.yf === feedState.yearFrom && x.yt === feedState.yearTo) || FEED_YEARS[0];
+    const yPreset = FEED_YEARS.find(x => x.yf === feedState.yearFrom && x.yt === feedState.yearTo);
+    let yLabel = 'Все';
+    if (yPreset) yLabel = yPreset.short || yPreset.label;
+    else if (feedState.yearFrom && feedState.yearTo) yLabel = `${feedState.yearFrom}–${feedState.yearTo}`;
+    else if (feedState.yearFrom) yLabel = `от ${feedState.yearFrom}`;
+    else if (feedState.yearTo) yLabel = `до ${feedState.yearTo}`;
     if ($('tvFeedKindBtn')) {
       $('tvFeedKindBtn').textContent = `Тип: ${k.label} ▾`;
       $('tvFeedKindBtn').classList.toggle('has-filter', feedState.kind !== 'ALL');
@@ -369,7 +374,7 @@
       $('tvFeedGenreBtn').classList.toggle('has-filter', !!feedState.genre);
     }
     if ($('tvFeedYearBtn')) {
-      $('tvFeedYearBtn').textContent = `Годы: ${y.short || y.label} ▾`;
+      $('tvFeedYearBtn').textContent = `Годы: ${yLabel} ▾`;
       $('tvFeedYearBtn').classList.toggle('has-filter', !!(feedState.yearFrom || feedState.yearTo));
     }
     const dirty = feedState.kind !== 'ALL' || feedState.order !== 'NUM_VOTE' || !!feedState.genre || !!feedState.yearFrom || !!feedState.yearTo;
@@ -956,17 +961,59 @@
       );
     };
   }
+  function openFeedYearBoundPicker(bound) {
+    const isFrom = bound === 'from';
+    const cur = isFrom ? String(feedState.yearFrom || '') : String(feedState.yearTo || '');
+    const maxY = new Date().getFullYear() + 1;
+    const items = [{ label: 'Любой', value: '', selected: !cur }];
+    for (let yr = maxY; yr >= 1960; yr -= 1) {
+      const s = String(yr);
+      items.push({ label: s, value: s, selected: cur === s });
+    }
+    ['1955', '1950', '1940'].forEach(s => {
+      items.push({ label: s, value: s, selected: cur === s });
+    });
+    openPickerModal(
+      isFrom ? 'Год от' : 'Год до',
+      items,
+      val => {
+        if (isFrom) feedState.yearFrom = val;
+        else feedState.yearTo = val;
+        if (feedState.yearFrom && feedState.yearTo && Number(feedState.yearFrom) > Number(feedState.yearTo)) {
+          if (isFrom) feedState.yearTo = feedState.yearFrom;
+          else feedState.yearFrom = feedState.yearTo;
+        }
+        updateFeedToolbar();
+        loadFeed(false);
+      },
+      { returnEl: $('tvFeedYearBtn') },
+    );
+  }
   if ($('tvFeedYearBtn')) {
     $('tvFeedYearBtn').onclick = () => {
+      const customActive = !FEED_YEARS.some(y => y.yf === feedState.yearFrom && y.yt === feedState.yearTo) && !!(feedState.yearFrom || feedState.yearTo);
+      const opts = FEED_YEARS.map((y, idx) => ({
+        label: y.label,
+        value: String(idx),
+        selected: feedState.yearFrom === y.yf && feedState.yearTo === y.yt,
+      }));
+      opts.push({
+        label: `Год от: ${feedState.yearFrom || 'Любой'}…`,
+        value: '__from',
+        selected: customActive && !!feedState.yearFrom,
+      });
+      opts.push({
+        label: `Год до: ${feedState.yearTo || 'Любой'}…`,
+        value: '__to',
+        selected: customActive && !!feedState.yearTo,
+      });
       openPickerModal(
         'Выбор периода',
-        FEED_YEARS.map((y, idx) => ({
-          label: y.label,
-          value: String(idx),
-          selected: feedState.yearFrom === y.yf && feedState.yearTo === y.yt,
-        })),
-        idx => {
-          const chosen = FEED_YEARS[Number(idx)] || FEED_YEARS[0];
+        opts,
+        val => {
+          if (val === '__from') { openFeedYearBoundPicker('from'); return; }
+          if (val === '__to') { openFeedYearBoundPicker('to'); return; }
+          const chosen = FEED_YEARS[Number(val)] || FEED_YEARS[0];
           feedState.yearFrom = chosen.yf;
           feedState.yearTo = chosen.yt;
           updateFeedToolbar();
@@ -1310,6 +1357,27 @@
     }
   }
 
+  window.__kinoHandleBack = function () {
+    if (!$('tvPickerModal').hidden) { closePickerModal(); return 'handled'; }
+    if (!$('tvPlayerOverlay').hidden) { closePlayer(); return 'handled'; }
+    if (!$('tvDetailModal').hidden) { closeDetailModal(); return 'handled'; }
+    if (!$('tvQrModal').hidden) { closeQrModal(); return 'handled'; }
+    if (currentTab !== 'home') {
+      switchTab('home');
+      $('tvRail')?.querySelector('.tv-nav-btn[data-tab="home"]')?.focus();
+      return 'handled';
+    }
+    if (document.activeElement && document.activeElement.closest('#tvMain')) {
+      ($('tvRail')?.querySelector('.tv-nav-btn.active') || $('tvRail')?.querySelector('.tv-nav-btn'))?.focus();
+      return 'handled';
+    }
+    return 'pass';
+  };
+
+  if (window.KinoAndroid && $('tvOsdFullscreen')) {
+    $('tvOsdFullscreen').hidden = true;
+  }
+
   document.addEventListener('keydown', e => {
     const playerOpen = !$('tvPlayerOverlay').hidden;
     const wasIdle = playerOpen && $('tvOsd').classList.contains('is-idle');
@@ -1320,10 +1388,10 @@
     }
 
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
-      if (!$('tvPickerModal').hidden) { e.preventDefault(); closePickerModal(); return; }
-      if (playerOpen) { e.preventDefault(); closePlayer(); return; }
-      if (!$('tvDetailModal').hidden) { e.preventDefault(); closeDetailModal(); return; }
-      if (!$('tvQrModal').hidden) { e.preventDefault(); closeQrModal(); return; }
+      if (window.__kinoHandleBack() === 'handled') {
+        e.preventDefault();
+        return;
+      }
     }
 
     if (playerOpen && $('tvPickerModal').hidden) {

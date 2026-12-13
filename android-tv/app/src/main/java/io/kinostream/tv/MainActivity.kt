@@ -319,6 +319,7 @@ class MainActivity : AppCompatActivity() {
             )
         )
         setContentView(rootLayout)
+        webView.clearCache(false)
         webView.loadUrl(TV_URL)
         webView.requestFocus()
     }
@@ -358,7 +359,7 @@ class MainActivity : AppCompatActivity() {
                 return true
             }
             webView.evaluateJavascript(
-                "(function(){var pk=document.getElementById('tvPickerModal'),p=document.getElementById('tvPlayerOverlay'),m=document.getElementById('tvQrModal');if((pk&&!pk.hidden)||(p&&!p.hidden)||(m&&!m.hidden)){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return 'handled';}return 'pass';})();"
+                "(function(){if(window.__kinoHandleBack){return window.__kinoHandleBack();}var pk=document.getElementById('tvPickerModal'),p=document.getElementById('tvPlayerOverlay'),d=document.getElementById('tvDetailModal'),m=document.getElementById('tvQrModal');if((pk&&!pk.hidden)||(p&&!p.hidden)||(d&&!d.hidden)||(m&&!m.hidden)){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));return 'handled';}return 'pass';})();"
             ) { result ->
                 if (result != "\"handled\"") {
                     if (webView.canGoBack()) webView.goBack() else finish()
