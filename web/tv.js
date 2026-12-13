@@ -180,7 +180,9 @@
   function setHero(movie) {
     if (!movie) return;
     heroMovie = movie;
-    $('tvHero').hidden = false;
+    const el = $('tvHero');
+    if (!el) return;
+    el.hidden = false;
     $('tvHeroTitle').textContent = movie.name || 'Фильм';
     $('tvHeroMeta').textContent = [
       movie.rating?.kp ? `★ КП ${Number(movie.rating.kp).toFixed(1)}` : '',
@@ -243,7 +245,7 @@
         tvSeries = snap.series || [];
         renderCards($('tvMoviesGrid'), tvMovies);
         renderCards($('tvSeriesGrid'), tvSeries);
-        if (tvMovies[0]) setHero(tvMovies[0]);
+        window.__kinoEnsureFocus?.();
       }
     } catch (_) {}
     try {
@@ -271,7 +273,7 @@
         $('tvComedyBlock').hidden = false;
         renderCards($('tvComedyRow'), discCom.value.items.slice(0, 14));
       }
-      if (tvMovies[0]) setHero(tvMovies[0]);
+      window.__kinoEnsureFocus?.();
       try {
         sessionStorage.setItem('kino_tv_home_v1', JSON.stringify({ movies: tvMovies.slice(0, 18), series: tvSeries.slice(0, 18) }));
       } catch (_) {}
@@ -393,7 +395,7 @@
     try { window.scrollTo(0, 0); } catch (_) {}
 
     const titles = {
-      home: ['БОЛЬШОЙ ЭКРАН', 'Что посмотрим?'],
+      home: ['КАТАЛОГ', 'Главная'],
       feed: ['КИНОПОИСК · ПОДБОРКИ', 'Лента'],
       search: ['ПОИСК', 'Найти фильм или сериал'],
       favorites: ['КОЛЛЕКЦИЯ', 'Избранное'],
@@ -696,7 +698,7 @@
     $('tvExternalFrame').src = 'about:blank';
     $('tvPlayerOverlay').hidden = true;
     safeExitFullscreen();
-    (lastFocusedCard || $('tvHeroPlay'))?.focus();
+    (lastFocusedCard || document.querySelector('#tvViewHome .tv-card') || $('tvRail')?.querySelector('.tv-nav-btn.active'))?.focus();
   }
 
   function saveProgress(force = false) {
@@ -1308,7 +1310,11 @@
     if (!cur || !allNodes.includes(cur)) {
       const preferred = (scope === $('tvPlayerOverlay') && !$(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause').disabled)
         ? $(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause')
-        : (scope === document ? ($('tvMain').querySelector('[data-focus="1"]:not([disabled])') || allNodes[0]) : allNodes[0]);
+        : (scope === document
+          ? (allNodes.find(el => el.closest('#tvMain .tv-card, #tvMain .tv-feed-toolbar, #tvMain .tv-search-bar'))
+            || allNodes.find(el => el.closest('#tvMain') && !el.classList.contains('tv-update-btn'))
+            || allNodes[0])
+          : allNodes[0]);
       focusElementSafe(preferred, scope);
       return;
     }
@@ -1542,6 +1548,19 @@
 
   if ($('tvUpdateBtn')) $('tvUpdateBtn').onclick = startInAppUpdate;
 
+  window.__kinoEnsureFocus = function () {
+    const cur = document.activeElement;
+    if (cur && cur !== document.body && cur !== document.documentElement && !cur.hidden && !cur.closest('[hidden]')) {
+      const r = cur.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return;
+    }
+    const target = document.querySelector('#tvViewHome .tv-card[data-focus="1"]')
+      || [...document.querySelectorAll('#tvMain [data-focus="1"]')].find(el => !el.disabled && !el.hidden && !el.closest('[hidden]') && !el.classList.contains('tv-update-btn') && el.getBoundingClientRect().width > 0)
+      || $('tvRail')?.querySelector('.tv-nav-btn.active');
+    if (target) focusElementSafe(target, document);
+  };
+
   loadHome();
   checkAppUpdate();
+  window.__kinoEnsureFocus();
 })();

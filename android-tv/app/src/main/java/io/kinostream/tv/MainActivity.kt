@@ -216,6 +216,9 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(Color.parseColor("#101310"))
             isFocusable = true
             isFocusableInTouchMode = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setDefaultFocusHighlightEnabled(false)
+            }
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -252,6 +255,12 @@ class MainActivity : AppCompatActivity() {
                     "(function(){if(!Element.prototype.replaceChildren){Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);for(var i=0;i<arguments.length;i++){var n=arguments[i];this.appendChild(typeof n==='string'?document.createTextNode(n):n);}};}})();",
                     null
                 )
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                view?.requestFocus()
+                view?.evaluateJavascript("(function(){if(window.__kinoEnsureFocus)window.__kinoEnsureFocus();})();", null)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -326,10 +335,28 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (::webView.isInitialized && customView == null) {
+            webView.requestFocus()
+        }
         val pending = pendingApkFile
         if (pending != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && packageManager.canRequestPackageInstalls()) {
             launchInstaller(pending)
         }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::webView.isInitialized && customView == null) {
+            webView.requestFocus()
+            webView.evaluateJavascript("(function(){if(window.__kinoEnsureFocus)window.__kinoEnsureFocus();})();", null)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && ::webView.isInitialized && customView == null && !webView.hasFocus()) {
+            webView.requestFocus()
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun hideSystemBars() {
