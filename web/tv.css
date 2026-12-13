@@ -136,7 +136,14 @@ button,a{cursor:pointer;text-decoration:none}
 .tv-detail-meta{font-size:15px;color:var(--accent);font-weight:600;margin-bottom:10px}
 .tv-detail-desc{margin:0 0 18px;color:#c2ceba;font-size:16px;line-height:1.5}
 .tv-detail-similar{margin-top:24px;margin-bottom:0}
-.tv-next-banner{position:absolute;right:42px;bottom:118px;z-index:25;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 18px;border-radius:16px;background:rgba(16,19,16,.94);border:1px solid var(--accent);box-shadow:0 12px 40px #000c}
+.tv-next-banner{position:absolute;right:42px;bottom:118px;z-index:25;display:flex;flex-direction:column;gap:14px;min-width:340px;max-width:480px;padding:18px 22px;border-radius:18px;background:rgba(16,19,16,.95);border:2px solid var(--accent);box-shadow:0 16px 48px #000d}
+.tv-next-info{display:flex;flex-direction:column;gap:4px}
+.tv-next-eyebrow{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--accent)}
+.tv-next-title{font-size:20px;font-weight:700;color:var(--text);line-height:1.25}
+.tv-next-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tv-next-go{position:relative;overflow:hidden;min-height:54px;padding:12px 24px;font-size:17px;font-weight:700}
+.tv-next-fill{position:absolute;top:0;bottom:0;left:0;width:0%;background:rgba(20,32,12,.22);transition:width .25s linear;pointer-events:none}
+.tv-next-btn-text{position:relative;z-index:1}
 .no-flex-gap .tv-rail>*+*{margin-top:14px}
 .no-flex-gap .tv-nav-btn>*+*{margin-left:14px}
 .no-flex-gap .tv-brand>*+*{margin-left:12px}
@@ -153,5 +160,6 @@ button,a{cursor:pointer;text-decoration:none}
 .no-flex-gap .tv-osd-top-btns>*+*{margin-left:12px}
 .no-flex-gap .tv-progress-row>*+*{margin-left:14px}
 .no-flex-gap .tv-controls-row>*{margin:0 12px 8px 0}
-.no-flex-gap .tv-next-banner>*+*{margin-left:12px}
+.no-flex-gap .tv-next-banner>*+*{margin-top:14px}
+.no-flex-gap .tv-next-actions>*+*{margin-left:12px}
 @media(max-width:720px){.tv-osd{padding:18px}.tv-controls-row{gap:8px}.tv-qr-wrap img{width:170px;height:170px}}

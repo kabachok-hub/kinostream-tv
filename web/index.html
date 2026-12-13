@@ -278,9 +278,17 @@
       </div>
     </div>
     <div class="tv-next-banner" id="tvNextBanner" hidden>
-      <span id="tvNextBannerText">Следующая серия через 10 сек…</span>
-      <button type="button" class="tv-btn tv-btn-primary" id="tvNextNow" data-focus="1">▶ Смотреть сейчас</button>
-      <button type="button" class="tv-btn tv-btn-secondary" id="tvNextCancel" data-focus="1">Отмена</button>
+      <div class="tv-next-info">
+        <span class="tv-next-eyebrow" id="tvNextBannerLabel">ДАЛЕЕ</span>
+        <strong class="tv-next-title" id="tvNextBannerText">Следующая серия</strong>
+      </div>
+      <div class="tv-next-actions">
+        <button type="button" class="tv-btn tv-btn-primary tv-next-go" id="tvNextNow" data-focus="1">
+          <span class="tv-next-fill" id="tvNextFill"></span>
+          <span class="tv-next-btn-text" id="tvNextBtnText">▶ Следующая серия</span>
+        </button>
+        <button type="button" class="tv-btn tv-btn-secondary" id="tvNextCancel" data-focus="1">Скрыть</button>
+      </div>
     </div>
     <div class="tv-picker-modal" id="tvPickerModal" hidden>
       <div class="tv-picker-card">

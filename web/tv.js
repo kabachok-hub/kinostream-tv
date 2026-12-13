@@ -475,6 +475,7 @@
   let currentQualityLabel = 'Авто';
   let activeSubIndex = -1;
   let nextBannerCancelled = false;
+  let nextBannerAutoFocused = false;
   let pickerReturnEl = null;
   let detailMovie = null;
 
@@ -610,7 +611,9 @@
     clearTimeout(startupTimer);
     nativeReady = false;
     nextBannerCancelled = false;
+    nextBannerAutoFocused = false;
     if ($('tvNextBanner')) $('tvNextBanner').hidden = true;
+    if ($('tvNextFill')) $('tvNextFill').style.width = '0%';
     const v = $('tvVideo');
     v.pause();
     [...v.querySelectorAll('track')].forEach(t => t.remove());
@@ -1083,10 +1086,20 @@
     }
   };
   $('tvNextNow').onclick = () => $('tvNextEp').click();
-  $('tvNextCancel').onclick = () => { nextBannerCancelled = true; $('tvNextBanner').hidden = true; };
+  $('tvNextCancel').onclick = () => {
+    nextBannerCancelled = true;
+    $('tvNextBanner').hidden = true;
+    $('tvPlayPause').focus();
+  };
   $('tvVideo').addEventListener('ended', () => {
     if (playerTab === 'native' && !$('tvNextEp').hidden && !nextBannerCancelled) $('tvNextEp').click();
   });
+
+  function getNextEpisodeInfo() {
+    const all = orderedEpisodes();
+    const at = all.findIndex(e => e.season === currentSeason && e.episode === currentEpisode);
+    return at >= 0 ? all[at + 1] : null;
+  }
 
   $('tvVideo').addEventListener('play', () => { $('tvPlayPause').textContent = '⏸ Пауза'; pokeOsd(); });
   $('tvVideo').addEventListener('pause', () => { $('tvPlayPause').textContent = '▶ Смотреть'; saveProgress(true); pokeOsd(); });
@@ -1097,11 +1110,30 @@
     if (v.duration > 0) {
       $('tvProgressFill').style.width = `${Math.min(100, (v.currentTime / v.duration) * 100)}%`;
       const rem = Math.ceil(v.duration - v.currentTime);
-      if (playerTab === 'native' && !$('tvNextEp').hidden && !nextBannerCancelled && rem > 0 && rem <= 10) {
-        $('tvNextBannerText').textContent = `Следующая серия через ${rem} сек…`;
-        $('tvNextBanner').hidden = false;
-      } else if (rem > 10 && !$('tvNextBanner').hidden) {
+      const showWindow = Math.min(45, Math.max(15, Math.floor(v.duration * 0.25)));
+      const nextEp = getNextEpisodeInfo();
+      if (playerTab === 'native' && nextEp && !$('tvNextEp').hidden && !nextBannerCancelled && rem > 0 && rem <= showWindow) {
+        if ($('tvNextBannerLabel')) {
+          $('tvNextBannerLabel').textContent = rem <= 12 ? `АВТОПЕРЕХОД ЧЕРЕЗ ${rem} СЕК` : 'СКОРО СЛЕДУЮЩАЯ СЕРИЯ';
+        }
+        $('tvNextBannerText').textContent = `Сезон ${nextEp.season} · Серия ${nextEp.episode}`;
+        if ($('tvNextBtnText')) {
+          $('tvNextBtnText').textContent = rem <= 12 ? `▶ Следующая серия (${rem}с)` : '▶ Следующая серия';
+        }
+        if ($('tvNextFill')) {
+          const pct = rem <= 12 ? Math.round(((12 - rem) / 12) * 100) : 0;
+          $('tvNextFill').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+        }
+        if ($('tvNextBanner').hidden) {
+          $('tvNextBanner').hidden = false;
+        }
+        if (!nextBannerAutoFocused && $('tvPickerModal').hidden) {
+          nextBannerAutoFocused = true;
+          $('tvNextNow')?.focus();
+        }
+      } else if (rem > showWindow && !$('tvNextBanner').hidden) {
         $('tvNextBanner').hidden = true;
+        nextBannerAutoFocused = false;
       }
     }
     saveProgress(false);
@@ -1155,7 +1187,11 @@
   document.addEventListener('keydown', e => {
     const playerOpen = !$('tvPlayerOverlay').hidden;
     const wasIdle = playerOpen && $('tvOsd').classList.contains('is-idle');
-    if (playerOpen) pokeOsd();
+    const nextBannerOpen = playerOpen && !$('tvNextBanner').hidden;
+    const focusedInNextBanner = nextBannerOpen && $('tvNextBanner').contains(document.activeElement);
+    if (playerOpen && !(wasIdle && nextBannerOpen && (e.key === 'Enter' || e.key === 'Select' || e.key === 'DPadCenter' || e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) {
+      pokeOsd();
+    }
 
     if (e.key === 'Escape' || e.key === 'GoBack' || e.key === 'BrowserBack') {
       if (!$('tvPickerModal').hidden) { e.preventDefault(); closePickerModal(); return; }
@@ -1173,7 +1209,9 @@
       if (e.key === 'MediaFastForward') { e.preventDefault(); $('tvSeekFwd').click(); return; }
       if (e.key === 'MediaRewind') { e.preventDefault(); $('tvSeekBack').click(); return; }
       if (wasIdle && (e.key === 'Enter' || e.key === 'Select' || e.key === 'DPadCenter')) {
+        if (focusedInNextBanner) return;
         e.preventDefault();
+        if (nextBannerOpen) { $('tvNextNow').focus(); return; }
         $('tvPlayPause').focus();
         return;
       }
@@ -1185,6 +1223,12 @@
       if (tag === 'SELECT') return;
       e.preventDefault();
       if (wasIdle && $('tvPickerModal').hidden) {
+        if (nextBannerOpen && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          const target = document.activeElement === $('tvNextNow') ? $('tvNextCancel') : $('tvNextNow');
+          target.focus();
+          return;
+        }
+        pokeOsd();
         $(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause').focus();
         return;
       }
