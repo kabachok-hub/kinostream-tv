@@ -233,6 +233,13 @@ class MainActivity : AppCompatActivity() {
                 loadWithOverviewMode = true
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
+                databaseEnabled = false
+                setGeolocationEnabled(false)
+                setSupportZoom(false)
+                builtInZoomControls = false
+                displayZoomControls = false
+                cacheMode = WebSettings.LOAD_DEFAULT
                 userAgentString = "$userAgentString KinoStreamTV AndroidTV"
             }
             addJavascriptInterface(KinoAndroidBridge(), "KinoAndroid")
@@ -245,14 +252,20 @@ class MainActivity : AppCompatActivity() {
 
         val adKeywords = listOf(
             "doubleclick.net", "googlesyndication.com", "googleadservices.com", "imasdk.googleapis.com", "ima3.js",
-            "an.yandex.ru", "adfox.ru", "mc.yandex.ru", "adriver.ru",
-            "vuegenesisvue", "load-xml", "roll=pre", "roll=post", "type=nonlinear", "getsdk.online", "stiven-king.com",
-            "tsyndicate", "recreativ", "adspyglass", "exoclick", "trafficfactory", "adtag",
-            "popunder", "clickunder", "vast", "vpaid", "preroll", "midroll", "adserver",
-            "1xbet", "fonbet", "melbet", "winline", "mostbet", "parimatch", "betboom", "ligastavok", "olimpbet", "baltbet",
-            "pinup", "vulkan", "casino", "vavada", "azino", "catcasino"
+            "google-analytics.com", "googletagmanager.com",
+            "an.yandex.ru", "yandex.ru/ads", "adfox", "mc.yandex.ru", "adriver.ru",
+            "ad.mail.ru", "r.mradx.net", "top-fwz1.mail.ru", "counter.yadro.ru", "liveinternet.ru",
+            "vuegenesisvue", "load-xml", "/vast", "/vpaid", "roll=pre", "roll=post", "roll=mid", "type=nonlinear",
+            "getsdk.online", "stiven-king.com", "marketgid", "mgid.com", "directadvert", "adskeeper",
+            "tsyndicate", "recreativ", "adspyglass", "exoclick", "trafficfactory", "trafficstars", "juicyads",
+            "propellerads", "adcash", "hilltopads", "clickadu", "galaksion", "richads", "monetag", "octoclick",
+            "kadam.net", "videoroll", "videonow", "viqeo", "beseed", "buzzoola", "moevideo", "nativeroll",
+            "adtag", "popunder", "clickunder", "vast", "vpaid", "preroll", "midroll", "adserver",
+            "1xbet", "1xstavka", "fonbet", "melbet", "winline", "mostbet", "parimatch", "pari.ru",
+            "betboom", "ligastavok", "olimpbet", "baltbet", "leon.ru", "marathonbet",
+            "pinup", "pin-up", "vulkan", "vavada", "azino", "catcasino", "joycasino", "pokerdom", "stake.com"
         )
-        val vastKeywords = listOf("load-xml", "vast", "vpaid", "roll=pre", "roll=post", "type=nonlinear", "adtag")
+        val vastKeywords = listOf("load-xml", "vast", "vpaid", "roll=pre", "roll=post", "roll=mid", "type=nonlinear", "adtag")
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -270,8 +283,12 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val host = request.url.host ?: return false
-                return host != "kino-135-106-197-135.sslip.io"
+                val host = request.url.host?.lowercase() ?: return false
+                if (request.isForMainFrame) {
+                    return host != "kino-135-106-197-135.sslip.io"
+                }
+                val u = request.url.toString().lowercase()
+                return host != "kino-135-106-197-135.sslip.io" && adKeywords.any { u.contains(it) }
             }
 
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -419,9 +436,33 @@ class MainActivity : AppCompatActivity() {
         return super.onKeyDown(keyCode, event)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_MODERATE && ::webView.isInitialized) {
+            webView.clearCache(false)
+            webView.evaluateJavascript("window.__kinoTrimMemory && window.__kinoTrimMemory();", null)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::webView.isInitialized) {
+            webView.clearCache(false)
+            webView.evaluateJavascript("window.__kinoTrimMemory && window.__kinoTrimMemory();", null)
+        }
+    }
+
     override fun onDestroy() {
         CookieManager.getInstance().flush()
-        webView.destroy()
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.clearCache(false)
+            if (::rootLayout.isInitialized) {
+                rootLayout.removeView(webView)
+            }
+            webView.removeAllViews()
+            webView.destroy()
+        }
         super.onDestroy()
     }
 }
