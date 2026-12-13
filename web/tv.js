@@ -12,14 +12,18 @@
   (function checkFlexGap() {
     try {
       var f = document.createElement('div');
+      f.style.position = 'absolute';
+      f.style.visibility = 'hidden';
       f.style.display = 'flex';
       f.style.flexDirection = 'column';
-      f.style.rowGap = '1px';
-      f.appendChild(document.createElement('div'));
-      f.appendChild(document.createElement('div'));
-      document.documentElement.appendChild(f);
-      var ok = f.scrollHeight === 1;
-      document.documentElement.removeChild(f);
+      f.style.rowGap = '6px';
+      var a = document.createElement('div'); a.style.height = '2px';
+      var b = document.createElement('div'); b.style.height = '2px';
+      f.appendChild(a);
+      f.appendChild(b);
+      (document.body || document.documentElement).appendChild(f);
+      var ok = f.scrollHeight >= 9;
+      f.parentNode.removeChild(f);
       if (!ok) document.documentElement.classList.add('no-flex-gap');
     } catch (_) {}
   })();
@@ -309,15 +313,67 @@
     }
   }
 
-  function initFeedYearSelects() {
-    const yf = $('tvFeedYearFrom');
-    const yt = $('tvFeedYearTo');
-    if (!yf || !yt || yf.options.length > 1) return;
-    const curYear = new Date().getFullYear() + 1;
-    for (let y = curYear; y >= 1970; y--) {
-      yf.append(new Option(String(y), String(y)));
-      yt.append(new Option(String(y), String(y)));
+  const FEED_KINDS = [
+    { label: 'Все', value: 'ALL' },
+    { label: 'Фильмы', value: 'FILM' },
+    { label: 'Сериалы', value: 'TV_SERIES' },
+  ];
+  const FEED_ORDERS = [
+    { label: '🔥 Популярные', short: 'Популярные', value: 'NUM_VOTE' },
+    { label: '★ По рейтингу', short: 'По рейтингу', value: 'RATING' },
+    { label: '🆕 Новинки', short: 'Новинки', value: 'YEAR' },
+  ];
+  const FEED_GENRES = [
+    { label: 'Все жанры', short: 'Все', value: '' },
+    { label: 'Комедия', value: '13' },
+    { label: 'Боевик', value: '11' },
+    { label: 'Фантастика', value: '6' },
+    { label: 'Триллер', value: '1' },
+    { label: 'Драма', value: '2' },
+    { label: 'Криминал', value: '3' },
+    { label: 'Детектив', value: '5' },
+    { label: 'Фэнтези', value: '12' },
+    { label: 'Ужасы', value: '17' },
+    { label: 'Мелодрама', value: '4' },
+    { label: 'Приключения', value: '7' },
+    { label: 'Мультфильм', value: '18' },
+    { label: 'Аниме', value: '24' },
+    { label: 'Семейный', value: '19' },
+  ];
+  const FEED_YEARS = [
+    { label: 'Все годы', short: 'Все', yf: '', yt: '' },
+    { label: '2025–2026', yf: '2025', yt: '2026' },
+    { label: '2020–2024', yf: '2020', yt: '2024' },
+    { label: '2010–2019', yf: '2010', yt: '2019' },
+    { label: '2000–2009', yf: '2000', yt: '2009' },
+    { label: '1990-е', yf: '1990', yt: '1999' },
+    { label: '1980-е', yf: '1980', yt: '1989' },
+    { label: 'До 1980', yf: '1950', yt: '1979' },
+  ];
+
+  function updateFeedToolbar() {
+    const k = FEED_KINDS.find(x => x.value === feedState.kind) || FEED_KINDS[0];
+    const o = FEED_ORDERS.find(x => x.value === feedState.order) || FEED_ORDERS[0];
+    const g = FEED_GENRES.find(x => x.value === feedState.genre) || FEED_GENRES[0];
+    const y = FEED_YEARS.find(x => x.yf === feedState.yearFrom && x.yt === feedState.yearTo) || FEED_YEARS[0];
+    if ($('tvFeedKindBtn')) {
+      $('tvFeedKindBtn').textContent = `Тип: ${k.label} ▾`;
+      $('tvFeedKindBtn').classList.toggle('has-filter', feedState.kind !== 'ALL');
     }
+    if ($('tvFeedOrderBtn')) {
+      $('tvFeedOrderBtn').textContent = `Сортировка: ${o.short || o.label} ▾`;
+      $('tvFeedOrderBtn').classList.toggle('has-filter', feedState.order !== 'NUM_VOTE');
+    }
+    if ($('tvFeedGenreBtn')) {
+      $('tvFeedGenreBtn').textContent = `Жанр: ${g.short || g.label} ▾`;
+      $('tvFeedGenreBtn').classList.toggle('has-filter', !!feedState.genre);
+    }
+    if ($('tvFeedYearBtn')) {
+      $('tvFeedYearBtn').textContent = `Годы: ${y.short || y.label} ▾`;
+      $('tvFeedYearBtn').classList.toggle('has-filter', !!(feedState.yearFrom || feedState.yearTo));
+    }
+    const dirty = feedState.kind !== 'ALL' || feedState.order !== 'NUM_VOTE' || !!feedState.genre || !!feedState.yearFrom || !!feedState.yearTo;
+    if ($('tvFeedResetBtn')) $('tvFeedResetBtn').hidden = !dirty;
   }
 
   async function switchTab(tab) {
@@ -329,10 +385,11 @@
     $('tvViewSearch').hidden = tab !== 'search';
     $('tvViewFavorites').hidden = tab !== 'favorites';
     $('tvViewHistory').hidden = tab !== 'history';
+    try { window.scrollTo(0, 0); } catch (_) {}
 
     const titles = {
       home: ['БОЛЬШОЙ ЭКРАН', 'Что посмотрим?'],
-      feed: ['КИНОПОИСК · ПОДБОРКИ', 'Жанры и годы'],
+      feed: ['КИНОПОИСК · ПОДБОРКИ', 'Лента'],
       search: ['ПОИСК', 'Найти фильм или сериал'],
       favorites: ['КОЛЛЕКЦИЯ', 'Избранное'],
       history: ['ПРОСМОТРЫ', 'История'],
@@ -342,7 +399,7 @@
     $('tvHeading').textContent = hd;
 
     if (tab === 'feed') {
-      initFeedYearSelects();
+      updateFeedToolbar();
       if (!feedState.items.length) loadFeed(false);
     } else if (tab === 'favorites') {
       const items = await (await tvFetch('/api/favorites')).json().catch(() => []);
@@ -869,47 +926,68 @@
   $('tvSearchInput').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch($('tvSearchInput').value); });
   document.querySelectorAll('#tvQuickChips .tv-chip-btn').forEach(btn => { btn.onclick = () => runSearch(btn.dataset.q); });
 
-  document.querySelectorAll('#tvFeedKindGroup .tv-chip-btn').forEach(btn => {
-    btn.onclick = () => {
-      feedState.kind = btn.dataset.kind || 'ALL';
-      document.querySelectorAll('#tvFeedKindGroup .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
-      loadFeed(false);
+  if ($('tvFeedKindBtn')) {
+    $('tvFeedKindBtn').onclick = () => {
+      openPickerModal(
+        'Что показывать',
+        FEED_KINDS.map(k => ({ label: k.label, value: k.value, selected: feedState.kind === k.value })),
+        val => { feedState.kind = val; updateFeedToolbar(); loadFeed(false); },
+        { returnEl: $('tvFeedKindBtn') },
+      );
     };
-  });
-  document.querySelectorAll('#tvFeedOrderGroup .tv-chip-btn').forEach(btn => {
-    btn.onclick = () => {
-      feedState.order = btn.dataset.order || 'NUM_VOTE';
-      document.querySelectorAll('#tvFeedOrderGroup .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
-      loadFeed(false);
+  }
+  if ($('tvFeedOrderBtn')) {
+    $('tvFeedOrderBtn').onclick = () => {
+      openPickerModal(
+        'Сортировка',
+        FEED_ORDERS.map(o => ({ label: o.label, value: o.value, selected: feedState.order === o.value })),
+        val => { feedState.order = val; updateFeedToolbar(); loadFeed(false); },
+        { wide: true, returnEl: $('tvFeedOrderBtn') },
+      );
     };
-  });
-  document.querySelectorAll('#tvFeedGenres .tv-chip-btn').forEach(btn => {
-    btn.onclick = () => {
-      feedState.genre = btn.dataset.genre || '';
-      document.querySelectorAll('#tvFeedGenres .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
-      loadFeed(false);
+  }
+  if ($('tvFeedGenreBtn')) {
+    $('tvFeedGenreBtn').onclick = () => {
+      openPickerModal(
+        'Выбор жанра',
+        FEED_GENRES.map(g => ({ label: g.label, value: g.value, selected: feedState.genre === g.value })),
+        val => { feedState.genre = val; updateFeedToolbar(); loadFeed(false); },
+        { returnEl: $('tvFeedGenreBtn') },
+      );
     };
-  });
-  document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(btn => {
-    btn.onclick = () => {
-      feedState.yearFrom = btn.dataset.yf || '';
-      feedState.yearTo = btn.dataset.yt || '';
-      if ($('tvFeedYearFrom')) $('tvFeedYearFrom').value = feedState.yearFrom;
-      if ($('tvFeedYearTo')) $('tvFeedYearTo').value = feedState.yearTo;
-      document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(b => b.classList.toggle('is-active', b === btn));
-      loadFeed(false);
+  }
+  if ($('tvFeedYearBtn')) {
+    $('tvFeedYearBtn').onclick = () => {
+      openPickerModal(
+        'Выбор периода',
+        FEED_YEARS.map((y, idx) => ({
+          label: y.label,
+          value: String(idx),
+          selected: feedState.yearFrom === y.yf && feedState.yearTo === y.yt,
+        })),
+        idx => {
+          const chosen = FEED_YEARS[Number(idx)] || FEED_YEARS[0];
+          feedState.yearFrom = chosen.yf;
+          feedState.yearTo = chosen.yt;
+          updateFeedToolbar();
+          loadFeed(false);
+        },
+        { returnEl: $('tvFeedYearBtn') },
+      );
     };
-  });
-  $('tvFeedYearFrom')?.addEventListener('change', () => {
-    feedState.yearFrom = $('tvFeedYearFrom').value;
-    document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(b => b.classList.remove('is-active'));
-    loadFeed(false);
-  });
-  $('tvFeedYearTo')?.addEventListener('change', () => {
-    feedState.yearTo = $('tvFeedYearTo').value;
-    document.querySelectorAll('#tvFeedYears .tv-chip-btn').forEach(b => b.classList.remove('is-active'));
-    loadFeed(false);
-  });
+  }
+  if ($('tvFeedResetBtn')) {
+    $('tvFeedResetBtn').onclick = () => {
+      feedState.kind = 'ALL';
+      feedState.order = 'NUM_VOTE';
+      feedState.genre = '';
+      feedState.yearFrom = '';
+      feedState.yearTo = '';
+      updateFeedToolbar();
+      loadFeed(false);
+      $('tvFeedKindBtn')?.focus();
+    };
+  }
   if ($('tvFeedMore')) $('tvFeedMore').onclick = () => loadFeed(true);
 
   $('tvQrClose').onclick = closeQrModal;
@@ -1141,6 +1219,31 @@
   $('tvVideo').addEventListener('error', () => { if (activeSource) failoverSource(activeSource, $('tvVideo').currentTime); });
   $('tvPlayerOverlay').addEventListener('mousemove', pokeOsd);
 
+  function focusElementSafe(el, scope) {
+    if (!el) return;
+    try { el.focus({ preventScroll: true }); } catch (_) { el.focus(); }
+    if (scope === document) {
+      const row = el.closest('.tv-row');
+      if (row) {
+        const rr = row.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        if (er.left < rr.left + 12) row.scrollLeft -= (rr.left + 16 - er.left);
+        else if (er.right > rr.right - 12) row.scrollLeft += (er.right - rr.right + 16);
+      }
+      const r = el.getBoundingClientRect();
+      const padTop = 34, padBot = 36;
+      if (r.top < padTop) {
+        window.scrollTo(0, Math.max(0, window.scrollY + r.top - padTop));
+      } else if (r.bottom > window.innerHeight - padBot) {
+        window.scrollTo(0, window.scrollY + r.bottom - (window.innerHeight - padBot));
+      } else if (window.scrollX !== 0) {
+        window.scrollTo(0, window.scrollY);
+      }
+    } else {
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }
+
   // D-Pad Spatial Navigation for Smart TV / Android TV remotes
   function spatialMove(dir) {
     const scope = !$('tvPickerModal').hidden
@@ -1148,25 +1251,49 @@
       : (!$('tvPlayerOverlay').hidden
         ? $('tvPlayerOverlay')
         : (!$('tvDetailModal').hidden ? $('tvDetailModal') : (!$('tvQrModal').hidden ? $('tvQrModal') : document)));
-    const nodes = [...scope.querySelectorAll('[data-focus="1"]')].filter(el => {
+    const allNodes = [...scope.querySelectorAll('[data-focus="1"]')].filter(el => {
       if (el.disabled || el.hidden || el.closest('[hidden]')) return false;
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0;
     });
-    if (!nodes.length) return;
+    if (!allNodes.length) return;
     const cur = document.activeElement;
-    if (!cur || !nodes.includes(cur)) {
+    if (!cur || !allNodes.includes(cur)) {
       const preferred = (scope === $('tvPlayerOverlay') && !$(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause').disabled)
         ? $(playerTab === 'external' ? 'tvTabExternal' : 'tvPlayPause')
-        : nodes[0];
-      preferred.focus();
+        : (scope === document ? ($('tvMain').querySelector('[data-focus="1"]:not([disabled])') || allNodes[0]) : allNodes[0]);
+      focusElementSafe(preferred, scope);
       return;
     }
+
+    if (scope === document) {
+      const inRail = !!cur.closest('#tvRail');
+      const railNodes = allNodes.filter(el => el.closest('#tvRail'));
+      const mainNodes = allNodes.filter(el => el.closest('#tvMain'));
+      if (inRail && dir === 'ArrowRight' && mainNodes.length) {
+        const visibleMain = mainNodes.find(el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < window.innerHeight; }) || mainNodes[0];
+        focusElementSafe(visibleMain, scope);
+        return;
+      }
+      if (!inRail && dir === 'ArrowLeft') {
+        const cr0 = cur.getBoundingClientRect();
+        const leftInMain = mainNodes.filter(el => el !== cur && (el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2) < (cr0.left + cr0.width / 2 - 6) && Math.abs((el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2) - (cr0.top + cr0.height / 2)) < 90);
+        if (!leftInMain.length && railNodes.length) {
+          const activeNav = $('tvRail').querySelector('.tv-nav-btn.active') || railNodes[0];
+          focusElementSafe(activeNav, scope);
+          return;
+        }
+      }
+      var searchNodes = inRail ? railNodes : mainNodes;
+    } else {
+      var searchNodes = allNodes;
+    }
+
     const cr = cur.getBoundingClientRect();
     const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
     const orthoWeight = (scope === $('tvPlayerOverlay') && (dir === 'ArrowUp' || dir === 'ArrowDown')) ? 0.45 : 2.2;
     let best = null, bestScore = Infinity;
-    for (const el of nodes) {
+    for (const el of searchNodes) {
       if (el === cur) continue;
       const r = el.getBoundingClientRect();
       const dx = (r.left + r.width / 2) - cx, dy = (r.top + r.height / 2) - cy;
@@ -1179,8 +1306,7 @@
       if (score < bestScore) { bestScore = score; best = el; }
     }
     if (best) {
-      best.focus({ preventScroll: false });
-      best.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      focusElementSafe(best, scope);
     }
   }
 
