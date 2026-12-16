@@ -1,6 +1,8 @@
 package io.kinostream.tv
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
+import org.json.JSONObject
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.graphics.Color
@@ -99,7 +101,33 @@ class MainActivity : AppCompatActivity() {
         startActivity(installIntent)
     }
 
+    // Send only to the first-party top-level TV page, never to embedded players.
+    private fun publishDeviceInfo() {
+        if (!::webView.isInitialized || webView.url?.substringBefore('?')?.substringBefore('#') != TV_URL) return
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val memory = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(memory)
+        val metrics = resources.displayMetrics
+        val info = JSONObject()
+            .put("model", Build.MODEL)
+            .put("android", Build.VERSION.RELEASE)
+            .put("width", metrics.widthPixels)
+            .put("height", metrics.heightPixels)
+            .put("totalMB", memory.totalMem / 1048576L)
+            .put("freeMB", memory.availMem / 1048576L)
+            .put("low", am.isLowRamDevice || memory.lowMemory)
+        webView.evaluateJavascript(
+            "if(location.origin==='https://kino-135-106-197-135.sslip.io' && location.pathname==='/tv' && window.__kinoDeviceInfo) window.__kinoDeviceInfo($info);", null
+        )
+    }
+
     inner class KinoAndroidBridge {
+        @JavascriptInterface
+        fun refreshDeviceInfo() {
+            runOnUiThread { publishDeviceInfo() }
+        }
+
+
         @JavascriptInterface
         fun getVersionName(): String {
             return try {
@@ -230,7 +258,7 @@ class MainActivity : AppCompatActivity() {
                 domStorageEnabled = true
                 mediaPlaybackRequiresUserGesture = false
                 useWideViewPort = true
-                loadWithOverviewMode = true
+                loadWithOverviewMode = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
@@ -278,6 +306,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                publishDeviceInfo()
                 view?.requestFocus()
                 view?.evaluateJavascript("(function(){if(window.__kinoEnsureFocus)window.__kinoEnsureFocus();})();", null)
             }
@@ -358,6 +387,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        publishDeviceInfo()
         if (::webView.isInitialized && customView == null) {
             webView.requestFocus()
         }
@@ -389,7 +419,7 @@ class MainActivity : AppCompatActivity() {
                 else -> null
             }
             if (mapped != null && (!inputFocused || mapped == "ArrowUp" || mapped == "ArrowDown")) {
-                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount >= 0) {
+                if (event.action == KeyEvent.ACTION_DOWN && (mapped != "Enter" || event.repeatCount == 0)) {
                     webView.evaluateJavascript("window.__kinoDpad && window.__kinoDpad('$mapped');", null)
                 }
                 return true
